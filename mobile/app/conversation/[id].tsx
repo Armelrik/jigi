@@ -14,12 +14,13 @@ import { dayLabel, plain, time } from "@/format";
 import { outbox, saveOutbox, type Draft } from "@/outbox";
 import { useSession } from "@/session";
 import { Avatar, BRAND, Button, Notice, T, useColors } from "@/ui";
+import { VoicePlayer, VoiceRecorder } from "@/voice";
 
 type Row = { key: string; at: string; name: string; own: boolean; body: string; files: FileDto[]; m?: MessageDto; draft?: Draft };
 
 export default function Conversation() {
   const { id, name, channel } = useLocalSearchParams<{ id: string; name: string; channel?: string }>(), { me } = useSession(), c = useColors(), inset = useSafeAreaInsets(), header = useHeaderHeight(), att = useAttachments(id);
-  const [items, setItems] = useState<Map<string, MessageDto>>(new Map()), [drafts, setDrafts] = useState<Draft[]>(() => outbox().filter((d) => d.conversationId === id)), [text, setText] = useState(""), [error, setError] = useState(""), [more, setMore] = useState(false);
+  const [items, setItems] = useState<Map<string, MessageDto>>(new Map()), [drafts, setDrafts] = useState<Draft[]>(() => outbox().filter((d) => d.conversationId === id)), [text, setText] = useState(""), [error, setError] = useState(""), [more, setMore] = useState(false), [voice, setVoice] = useState<"" | "recording" | "sending">("");
   const rev = useRef<number | null>(null), pulling = useRef(false), sending = useRef(false), read = useRef(0);
   const merge = (list: MessageDto[]) => setItems((old) => { const n = new Map(old); for (const x of list) { const o = n.get(x.id); if (!o || o.rev <= x.rev) n.set(x.id, x); } return n; });
   const sync = () => setDrafts(outbox().filter((d) => d.conversationId === id));
@@ -53,6 +54,8 @@ export default function Conversation() {
 
   const ready = !att.busy && (!!text.trim() || att.list.some((x) => x.file));
   const send = () => { const body = text.trim(); if (!ready) return; saveOutbox([...outbox(), { clientId: randomUUID(), conversationId: id, body, at: new Date().toISOString(), files: att.take() }]); setText(""); sync(); void flush(); };
+  // Le vocal part seul une fois envoyé au stockage ; en cas d'échec, « réessayer » le relance.
+  useEffect(() => { if (voice !== "sending") return; if (!att.list.length) setVoice(""); else if (ready) { setVoice(""); send(); } });
   const sorted = [...items.values()].sort((a, b) => b.seq - a.seq), known = new Set(sorted.map((x) => x.clientId));
   const rows: Row[] = [
     ...drafts.filter((d) => !known.has(d.clientId)).reverse().map((d) => ({ key: d.clientId, at: d.at, name: me?.user.name ?? "", own: true, body: d.body, files: d.files ?? [], draft: d })),
@@ -74,7 +77,7 @@ export default function Conversation() {
                 {head && <T size={13} bold style={{ marginBottom: 3 }}>{r.name} <T soft size={12}>{time(r.at)}</T></T>}
                 <View style={{ backgroundColor: r.own ? c.tint : c.surface, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, opacity: r.draft ? 0.65 : 1, maxWidth: "96%" }}>
                   {!r.body && r.files.length && !r.m?.deleted ? null : r.m?.kind === "CALL" ? <View style={{ gap: 8 }}><T>{r.m.call?.live ? "Appel en cours" : "Appel terminé"}</T>{r.m.call?.live && <Button title="Rejoindre" onPress={() => void openRoom(r.m!.call!.code)} />}</View> : <T soft={r.m?.deleted} selectable>{r.m?.deleted ? "Message supprimé" : plain(r.body)}{r.m?.edited && !r.m.deleted ? <T soft size={11}> (modifié)</T> : null}</T>}
-                  {r.files.map((f) => <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={`Ouvrir ${f.name}`} onPress={() => void api<{ url: string }>(`/files/${f.id}`).then((x) => Linking.openURL(x.url)).catch((e: Error) => setError(e.message))} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}><Ionicons name={f.image ? "image-outline" : "document-outline"} size={20} color={BRAND} /><T>{f.name} ({fileSize(f.size)})</T></Pressable>)}
+                  {r.files.map((f) => f.audio ? <VoicePlayer key={f.id} file={f} /> : <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={`Ouvrir ${f.name}`} onPress={() => void api<{ url: string }>(`/files/${f.id}`).then((x) => Linking.openURL(x.url)).catch((e: Error) => setError(e.message))} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}><Ionicons name={f.image ? "image-outline" : "document-outline"} size={20} color={BRAND} /><T>{f.name} ({fileSize(f.size)})</T></Pressable>)}
                 </View>
                 {!!r.m?.reactions.length && <T size={13} style={{ marginTop: 3 }}>{r.m.reactions.map((x) => `${x.emoji} ${x.by.length}`).join("   ")}</T>}
                 {r.draft && <T size={12} soft onPress={r.draft.error ? () => { saveOutbox(outbox().filter((x) => x.clientId !== r.draft!.clientId)); setText(r.draft!.body); sync(); } : undefined}>{r.draft.error ? `${r.draft.error} Touchez pour corriger.` : "En attente d'envoi"}</T>}
@@ -88,9 +91,12 @@ export default function Conversation() {
           {x.error && <Pressable accessibilityRole="button" accessibilityLabel={`Réessayer ${x.name}`} hitSlop={10} onPress={() => att.retry(x)}><Ionicons name="refresh" size={22} color={BRAND} /></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel={`Retirer ${x.name}`} hitSlop={10} onPress={() => att.remove(x)}><Ionicons name="close" size={22} color={c.soft} /></Pressable></View>))}</View>}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, padding: 10, paddingBottom: Math.max(10, inset.bottom), backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.line }}>
+        {voice === "recording" ? <VoiceRecorder onCancel={() => setVoice("")} onDone={(f) => { att.voice(f); setVoice("sending"); }} /> : <>
         {me?.filesEnabled && <Pressable accessibilityRole="button" accessibilityLabel="Joindre un fichier" onPress={() => void att.pick().catch(() => setError("Impossible d'ouvrir vos fichiers."))} style={{ width: 40, height: 48, alignItems: "center", justifyContent: "center" }}><Ionicons name="attach" size={26} color={c.soft} /></Pressable>}
         <TextInput multiline value={text} onChangeText={setText} maxLength={4000} placeholder="Écrire un message" placeholderTextColor={c.soft} accessibilityLabel="Écrire un message" style={{ flex: 1, maxHeight: 120, borderRadius: 12, borderWidth: 1, borderColor: c.line, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: c.ink }} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Envoyer" onPress={send} disabled={!ready} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, opacity: ready ? 1 : 0.5, alignItems: "center", justifyContent: "center" }}><Ionicons name="send" size={20} color="#fff" /></Pressable>
+        {me?.filesEnabled && !text.trim() && !att.list.length ? <Pressable accessibilityRole="button" accessibilityLabel="Enregistrer un message vocal" onPress={() => setVoice("recording")} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, alignItems: "center", justifyContent: "center" }}><Ionicons name="mic" size={22} color="#fff" /></Pressable> :
+        <Pressable accessibilityRole="button" accessibilityLabel="Envoyer" onPress={send} disabled={!ready} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, opacity: ready ? 1 : 0.5, alignItems: "center", justifyContent: "center" }}><Ionicons name="send" size={20} color="#fff" /></Pressable>}
+        </>}
       </View>
     </KeyboardAvoidingView>
   );

@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
-import { ClipboardCheck, ListTodo, Plus, Send, Settings2, Sparkles, Trash2, X } from "lucide-react";
+import { ClipboardCheck, ListTodo, Mic, Plus, Send, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
+import { FileList, UploadList, VoiceRecorder, canRecord, useUploads } from "@/components/messages/attachments";
 import { Avatar, Empty, ErrorNote, Field, Modal } from "@/components/ui";
 import { useApp, useConversations, useDailies } from "@/components/shell/context";
 import type { SummaryDto } from "@/domain/daily-summary";
@@ -10,7 +11,7 @@ import { DEFAULT_QUESTIONS, WEEKDAYS, recapText } from "@/domain/daily";
 import { api, get, message } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { time } from "@/lib/format";
-import type { ActionDto, DailyDto, DailyRunDto } from "@/lib/types";
+import type { ActionDto, DailyDto, DailyRunDto, FileDto } from "@/lib/types";
 
 const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 const STATUS = { TODO: "À faire", DOING: "En cours", DONE: "Terminée" } as const;
@@ -49,18 +50,32 @@ function SettingsDialog({ daily, taken, onClose, onDone }: { daily?: DailyDto; t
   );
 }
 
+/** Réponse vocale à une question : une seule, réécoutable avant l'envoi. */
+function VoiceAnswer({ conversationId, question, value, onChange, onBusy }: { conversationId: string; question: string; value: FileDto | null; onChange: (f: FileDto | null) => void; onBusy: (b: boolean) => void }) {
+  const up = useUploads(conversationId), [rec, setRec] = useState(false), ready = !up.busy && up.list.some((u) => u.file), waiting = rec || up.list.length > 0;
+  useEffect(() => { if (ready) onChange(up.take()[0] ?? null); });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { onBusy(waiting); return () => onBusy(false); }, [waiting]);
+  if (rec) return <VoiceRecorder label="Garder cette réponse vocale" onCancel={() => setRec(false)} onDone={(f) => { setRec(false); up.add([f]); }} />;
+  if (up.list.length) return <UploadList uploads={up} />;
+  if (value) return <div className="flex items-center gap-2"><FileList files={[value]} /><button type="button" className="icon-btn" aria-label={`Retirer la réponse vocale : ${question}`} onClick={() => onChange(null)}><Trash2 className="h-4 w-4" /></button></div>;
+  return <button type="button" className="flex items-center gap-1.5 text-sm font-medium text-link" aria-label={`Répondre à la voix : ${question}`} onClick={() => setRec(true)}><Mic className="h-4 w-4" />Répondre à la voix</button>;
+}
+
 function AnswerForm({ run, onDone, onCancel }: { run: DailyRunDto; onDone: () => void; onCancel?: () => void }) {
   const { me } = useApp(), key = `jigi-brouillon:${me.membershipId}:${run.id}:${run.day}`;
   const [answers, setAnswers] = useState<string[]>(run.mine?.answers.length ? run.mine.answers : run.questions.map(() => "")), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [voices, setVoices] = useState<(FileDto | null)[]>(() => run.questions.map((_, i) => run.mine?.voices[i] ?? null)), [pending, setPending] = useState<number[]>([]), [mic, setMic] = useState(false);
+  useEffect(() => setMic(me.filesEnabled && canRecord()), [me.filesEnabled]);
   // Brouillon gardé sur l'appareil : une coupure ou un rechargement ne perd rien.
   useEffect(() => { try { const d = JSON.parse(localStorage.getItem(key) ?? "null") as string[] | null; if (Array.isArray(d) && d.length === run.questions.length) setAnswers(d); } catch { /* stockage refusé */ } }, [key, run.questions.length]);
   const edit = (a: string[]) => { setAnswers(a); try { localStorage.setItem(key, JSON.stringify(a)); } catch { /* stockage refusé */ } };
-  const send = async (absent: boolean) => { setBusy(true); setError(""); try { await api(`/daily/${run.id}/response`, "POST", absent ? { absent } : { answers }); try { localStorage.removeItem(key); } catch { /* stockage refusé */ } onDone(); } catch (e) { setError(message(e)); setBusy(false); } };
+  const send = async (absent: boolean) => { setBusy(true); setError(""); try { await api(`/daily/${run.id}/response`, "POST", absent ? { absent } : { answers, voices: voices.map((v) => v?.id ?? null) }); try { localStorage.removeItem(key); } catch { /* stockage refusé */ } onDone(); } catch (e) { setError(message(e)); setBusy(false); } };
   return (
     <form className="card space-y-4 p-5" onSubmit={(e) => { e.preventDefault(); void send(false); }}>
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-display text-lg font-bold">Votre point du jour</h2><span className="text-sm text-ink-muted">{new Date() < new Date(run.dueAt) ? `À remplir avant ${time(run.dueAt)}` : `Échéance passée (${time(run.dueAt)}), réponse encore possible`}</span></div>
-      {run.questions.map((q, i) => <Field key={i} label={q}><textarea className="field" rows={2} maxLength={2000} value={answers[i] ?? ""} onChange={(e) => edit(run.questions.map((_, j) => (j === i ? e.target.value : answers[j] ?? "")))} /></Field>)}
-      <ErrorNote>{error}</ErrorNote><div className="flex flex-wrap gap-2"><button className="btn-primary" disabled={busy || !answers.some((a) => a.trim())}><Send className="h-4 w-4" />Envoyer</button><button type="button" className="btn-soft" disabled={busy} onClick={() => void send(true)}>Je suis absent aujourd&apos;hui</button>{onCancel && <button type="button" className="btn-soft" onClick={onCancel}>Annuler</button>}</div>
+      {run.questions.map((q, i) => <div key={i} className="space-y-2"><Field label={q}><textarea className="field" rows={2} maxLength={2000} value={answers[i] ?? ""} onChange={(e) => edit(run.questions.map((_, j) => (j === i ? e.target.value : answers[j] ?? "")))} /></Field>{(mic || voices[i]) && <VoiceAnswer conversationId={run.conversationId} question={q} value={voices[i] ?? null} onChange={(f) => setVoices((l) => l.map((x, j) => (j === i ? f : x)))} onBusy={(b) => setPending((l) => (b ? [...l, i] : l.filter((x) => x !== i)))} />}</div>)}
+      <ErrorNote>{error}</ErrorNote><div className="flex flex-wrap gap-2"><button className="btn-primary" disabled={busy || pending.length > 0 || (!answers.some((a) => a.trim()) && !voices.some(Boolean))}><Send className="h-4 w-4" />Envoyer</button><button type="button" className="btn-soft" disabled={busy} onClick={() => void send(true)}>Je suis absent aujourd&apos;hui</button>{onCancel && <button type="button" className="btn-soft" onClick={onCancel}>Annuler</button>}</div>
     </form>
   );
 }
@@ -93,7 +108,7 @@ function Run({ id, onChange }: { id: string; onChange: () => void }) {
         {run.canAnswer && (!run.mine || edit) && <AnswerForm key={run.day} run={run} onDone={done} onCancel={run.mine ? () => setEdit(false) : undefined} />}
         {!run.planned && <div className="card"><Empty icon={ClipboardCheck} title="Pas de Daily aujourd'hui">Les journées passées restent consultables.</Empty></div>}
         {run.responses.map((r) => <article key={r.memberId} className="card p-4" data-testid="reponse"><header className="flex items-center gap-3"><Avatar name={r.name} size={36} /><span className="flex-1"><b className="block text-sm font-semibold">{r.name}</b><span className="text-xs text-ink-muted">{r.absent ? "Absent" : time(r.at)}</span></span>{run.mine && run.canAnswer && !edit && <MineEdit id={r.memberId} onEdit={() => setEdit(true)} />}</header>
-          {!r.absent && <dl className="mt-3 space-y-3 text-sm">{run.questions.map((q, i) => r.answers[i] && <div key={i}><dt className="text-xs font-medium text-ink-muted">{q}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words">{r.answers[i]}</dd></div>)}</dl>}</article>)}
+          {!r.absent && <dl className="mt-3 space-y-3 text-sm">{run.questions.map((q, i) => (r.answers[i] || r.voices[i]) && <div key={i}><dt className="text-xs font-medium text-ink-muted">{q}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words">{r.answers[i]}{r.voices[i] && <FileList files={[r.voices[i]]} />}</dd></div>)}</dl>}</article>)}
         {run.planned && run.missing.length > 0 && <p className="text-sm text-ink-muted">{run.isToday && new Date() < new Date(run.dueAt) ? "En attente" : "Sans réponse"} : {run.missing.join(", ")}</p>}
       </div>
       <section><div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-bold">Actions</h2>{run.canManage && <button className="btn-soft px-3 py-1.5" onClick={() => setAction({ title: "" })}><Plus className="h-4 w-4" />Ajouter</button>}</div>
@@ -109,7 +124,7 @@ export function DailyScreen({ initial }: { initial?: string }) {
   const cur = data?.find((d) => d.id === picked) ?? data?.find((d) => d.today && !d.today.mine) ?? data?.[0];
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
-      <div className="flex flex-wrap items-center gap-2"><div className="mr-auto"><h1 className="font-display text-2xl font-bold">Daily</h1><p className="mt-1 text-sm text-ink-muted">Le point d&apos;équipe écrit, chacun à son heure.</p></div>{cur?.canManage && <button className="btn-soft" onClick={() => setDialog("edit")}><Settings2 className="h-4 w-4" />Réglages</button>}<button className="btn-primary" onClick={() => setDialog("new")}><Plus className="h-4 w-4" />Nouveau Daily</button></div>
+      <div className="flex flex-wrap items-center gap-2"><div className="mr-auto"><h1 className="font-display text-2xl font-bold">Daily</h1><p className="mt-1 text-sm text-ink-muted">Le point d&apos;équipe à l&apos;écrit ou à la voix, chacun à son heure.</p></div>{cur?.canManage && <button className="btn-soft" onClick={() => setDialog("edit")}><Settings2 className="h-4 w-4" />Réglages</button>}<button className="btn-primary" onClick={() => setDialog("new")}><Plus className="h-4 w-4" />Nouveau Daily</button></div>
       <ErrorNote>{error && message(error)}</ErrorNote>
       {data && data.length > 1 && <div className="flex flex-wrap gap-2" role="group" aria-label="Équipe">{data.map((d) => <button key={d.id} aria-pressed={cur?.id === d.id} onClick={() => setPicked(d.id)} className={cn("rounded-full border px-3.5 py-1.5 text-sm font-medium", cur?.id === d.id ? "border-brand-400 bg-tint text-link" : "border-line bg-surface text-ink-muted")}>#{d.channel}{d.today && <span className="ml-2 text-xs">{d.today.answered}/{d.today.members}</span>}</button>)}</div>}
       {cur && !cur.active && <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm text-ink-muted">Ce Daily est en pause.</p>}

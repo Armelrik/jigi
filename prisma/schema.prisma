@@ -398,6 +398,10 @@ model File {
   folderId       String?      @map("folder_id") @db.Uuid
   folder         Folder?      @relation(fields: [tenantId, folderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
 
+  dailyRunId     String?      @map("daily_run_id") @db.Uuid
+  dailyRun       DailyRun?    @relation(fields: [tenantId, dailyRunId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([dailyRunId])
   @@index([folderId])
   @@index([messageId])
   @@index([tenantId, state, createdAt])
@@ -453,6 +457,7 @@ model DailyRun {
   questions String[]
   daily     Daily           @relation(fields: [tenantId, dailyId], references: [tenantId, id], onDelete: Cascade)
   responses DailyResponse[]
+  voices     File[]
 
   @@unique([tenantId, id])
   @@unique([dailyId, day])

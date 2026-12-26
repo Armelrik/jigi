@@ -15,8 +15,8 @@ export interface DailyDto {
 }
 export interface ActionDto { id: string; dailyId: string; channel: string; title: string; assigneeId: string; assignee: string; dueOn: string | null; status: "TODO" | "DOING" | "DONE"; canManage: boolean; canUpdate: boolean }
 export interface DailyRunDto {
-  id: string; channel: string; conversationId: string; day: string; isToday: boolean; planned: boolean; dueAt: string; canManage: boolean; canAnswer: boolean; questions: string[]; mine: { absent: boolean; answers: string[] } | null;
-  responses: { memberId: string; name: string; absent: boolean; answers: string[]; at: string }[]; missing: string[]; members: { id: string; name: string }[]; history: string[]; actions: ActionDto[];
+  id: string; channel: string; conversationId: string; day: string; isToday: boolean; planned: boolean; dueAt: string; canManage: boolean; canAnswer: boolean; questions: string[]; mine: { absent: boolean; answers: string[]; voices: (FileDto | null)[] } | null;
+  responses: { memberId: string; name: string; absent: boolean; answers: string[]; voices: (FileDto | null)[]; at: string }[]; missing: string[]; members: { id: string; name: string }[]; history: string[]; actions: ActionDto[];
 }
 export interface SecurityDto { hasPassword: boolean; mfa: boolean; mfaAvailable: boolean; recoveryLeft: number; sessions: { id: string; current: boolean; mobile: boolean; agent: string | null; createdAt: string; lastSeenAt: string }[] }
 export interface MessageDto {

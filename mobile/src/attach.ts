@@ -5,7 +5,7 @@ import { FILES_PER_MESSAGE } from "../../src/domain/files";
 import type { FileDto } from "../../src/lib/types";
 import { api } from "./api";
 
-export interface Attachment { key: string; name: string; source: File; progress: number; file?: FileDto; error?: string }
+export interface Attachment { key: string; name: string; source: File; mime?: string; progress: number; file?: FileDto; error?: string }
 /** Pièces jointes : choisies avec le sélecteur du téléphone, envoyées directement au stockage, puis rattachées au message. */
 export function useAttachments(conversationId: string) {
   const [list, setList] = useState<Attachment[]>([]), dropped = useRef(new Set<string>());
@@ -14,7 +14,7 @@ export function useAttachments(conversationId: string) {
   const run = async (a: Attachment) => {
     let id = "";
     try {
-      const r = await api<{ file: FileDto; url: string }>(`/conversations/${conversationId}/files`, "POST", { name: a.name, size: a.source.size, mime: a.source.type || "application/octet-stream" }); id = r.file.id;
+      const r = await api<{ file: FileDto; url: string }>(`/conversations/${conversationId}/files`, "POST", { name: a.name, size: a.source.size, mime: a.mime || a.source.type || "application/octet-stream" }); id = r.file.id;
       const sent = await a.source.upload(r.url, { httpMethod: "PUT", uploadType: UploadType.BINARY_CONTENT, headers: { "content-type": "application/octet-stream" }, onProgress: (p) => patch(a.key, { progress: p.totalBytes > 0 ? p.bytesSent / p.totalBytes : 0 }) });
       if (sent.status >= 300) throw new Error("L'envoi a été refusé. Réessayez.");
       const file = await api<FileDto>(`/files/${id}`, "POST");
@@ -29,6 +29,8 @@ export function useAttachments(conversationId: string) {
       const next = r.result.slice(0, FILES_PER_MESSAGE - list.length).map((source): Attachment => ({ key: randomUUID(), name: source.name, source, progress: 0 }));
       setList((l) => [...l, ...next]); next.forEach((a) => void run(a));
     },
+    /** Enregistrement vocal, même envoi que les autres fichiers. */
+    voice: (source: File) => { const a: Attachment = { key: randomUUID(), name: "Message vocal.m4a", source, mime: "audio/mp4", progress: 0 }; setList((l) => [...l, a]); void run(a); },
     retry: (a: Attachment) => { patch(a.key, { error: undefined, progress: 0 }); void run(a); },
     remove: (a: Attachment) => { dropped.current.add(a.key); if (a.file) forget(a.file.id); setList((l) => l.filter((x) => x.key !== a.key)); },
     /** Fichiers prêts à partir avec le message ; ceux en échec restent affichés. */

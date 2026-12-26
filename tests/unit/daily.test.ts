@@ -24,6 +24,7 @@ describe("Daily", () => {
   it("récapitule toutes les réponses, les absents et les silences", () => {
     const t = recapText("Daily", ["Hier ?", "Blocages ?"], [{ name: "Awa", absent: false, answers: ["Démo\nlivrée", ""] }, { name: "Moussa", absent: true, answers: [] }], ["Fatou"]);
     expect(t).toBe("Daily\n\nHier ?\n• Awa : Démo / livrée\n\nAbsents : Moussa\n\nSans réponse : Fatou");
+    expect(recapText("D", ["Q", "R"], [{ name: "Awa", absent: false, answers: ["", "Oui"], voices: [{}, {}] }], [])).toBe("D\n\nQ\n• Awa : (réponse vocale)\n\nR\n• Awa : Oui (réponse vocale)");
     expect(recapText("D", ["Q"], [{ name: "A", absent: false, answers: ["x".repeat(9000)] }], []).length).toBe(7500);
   });
   it("refuse dates et réglages impossibles", () => {

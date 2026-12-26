@@ -46,7 +46,7 @@ export const UploadList = ({ uploads }: { uploads: ReturnType<typeof useUploads>
 const VOICE_MAX = 300, FORMATS = ["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
 export const canRecord = () => typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 /** Message vocal : 24 kbit/s, soit moins de 200 Ko par minute. Le micro est libéré dès la fin. */
-export function VoiceRecorder({ onDone, onCancel }: { onDone: (f: File) => void; onCancel: () => void }) {
+export function VoiceRecorder({ onDone, onCancel, label = "Envoyer le message vocal" }: { onDone: (f: File) => void; onCancel: () => void; label?: string }) {
   const [seconds, setSeconds] = useState(0), [error, setError] = useState(""), rec = useRef<MediaRecorder | null>(null), keep = useRef(false), done = useRef(onDone); done.current = onDone;
   useEffect(() => {
     let stream: MediaStream | undefined, gone = false, timer: ReturnType<typeof setInterval> | undefined;
@@ -63,7 +63,7 @@ export function VoiceRecorder({ onDone, onCancel }: { onDone: (f: File) => void;
     <div className="flex h-[46px] items-center gap-2" role="group" aria-label="Message vocal">
       <button type="button" className="icon-btn" aria-label="Annuler l'enregistrement" onClick={onCancel}><Trash2 className="h-5 w-5" /></button>
       <p className="flex flex-1 items-center gap-2 text-sm" role={error ? "alert" : "status"}>{error || <><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />Enregistrement… <b className="tabular-nums">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</b></>}</p>
-      <button type="button" className="btn-primary h-[46px] w-14 p-0" disabled={!!error || seconds < 1} aria-label="Envoyer le message vocal" onClick={() => { keep.current = true; rec.current?.stop(); }}><SendHorizontal className="h-5 w-5" /></button>
+      <button type="button" className="btn-primary h-[46px] w-14 p-0" disabled={!!error || seconds < 1} aria-label={label} onClick={() => { keep.current = true; rec.current?.stop(); }}><SendHorizontal className="h-5 w-5" /></button>
     </div>
   );
 }

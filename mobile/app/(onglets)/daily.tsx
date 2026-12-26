@@ -1,22 +1,37 @@
 import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import type { DailyDto, DailyRunDto } from "../../../src/lib/types";
+import type { DailyDto, DailyRunDto, FileDto } from "../../../src/lib/types";
 import { api } from "@/api";
+import { useAttachments } from "@/attach";
 import { time } from "@/format";
 import { useSession } from "@/session";
 import { Avatar, BRAND, Button, Notice, T, useColors } from "@/ui";
+import { VoicePlayer, VoiceRecorder } from "@/voice";
 import { usePoll } from "@/use-poll";
 
+/** Réponse vocale à une question : une seule, réécoutable avant l'envoi. */
+function VoiceAnswer({ conversationId, question, value, onChange, onBusy }: { conversationId: string; question: string; value: FileDto | null; onChange: (f: FileDto | null) => void; onBusy: (b: boolean) => void }) {
+  const c = useColors(), att = useAttachments(conversationId), [rec, setRec] = useState(false), ready = !att.busy && att.list.some((x) => x.file), waiting = rec || att.list.length > 0, x = att.list[0];
+  useEffect(() => { if (ready) onChange(att.take()[0] ?? null); });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { onBusy(waiting); return () => onBusy(false); }, [waiting]);
+  const link = (label: string, a11y: string, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityLabel={`${a11y} : ${question}`} hitSlop={8} onPress={onPress} style={{ paddingVertical: 6 }}><T size={14} bold style={{ color: c.link }}>{label}</T></Pressable>;
+  if (rec) return <View style={{ flexDirection: "row" }}><VoiceRecorder label="Garder cette réponse vocale" onCancel={() => setRec(false)} onDone={(f) => { setRec(false); att.voice(f); }} /></View>;
+  if (x) return <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}><T soft size={13} style={{ flex: 1 }}>{x.error ?? `Envoi… ${Math.round(x.progress * 100)} %`}</T>{x.error && link("Réessayer", "Réessayer la réponse vocale", () => att.retry(x))}{link("Retirer", "Retirer la réponse vocale", () => att.remove(x))}</View>;
+  if (value) return <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><VoicePlayer file={value} />{link("Retirer", "Retirer la réponse vocale", () => onChange(null))}</View>;
+  return link("Répondre à la voix", "Répondre à la voix", () => setRec(true));
+}
 function Answer({ run, onDone }: { run: DailyRunDto; onDone: () => void }) {
   const c = useColors(), [answers, setAnswers] = useState(() => run.questions.map((_, i) => run.mine?.answers[i] ?? "")), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const send = async (absent: boolean) => { setBusy(true); setError(""); try { await api(`/daily/${run.id}/response`, "POST", absent ? { absent } : { answers }); onDone(); } catch (e) { setError((e as Error).message); setBusy(false); } };
+  const { me } = useSession(), [voices, setVoices] = useState<(FileDto | null)[]>(() => run.questions.map((_, i) => run.mine?.voices[i] ?? null)), [pending, setPending] = useState<number[]>([]);
+  const send = async (absent: boolean) => { setBusy(true); setError(""); try { await api(`/daily/${run.id}/response`, "POST", absent ? { absent } : { answers, voices: voices.map((v) => v?.id ?? null) }); onDone(); } catch (e) { setError((e as Error).message); setBusy(false); } };
   return (
     <View style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: 14, padding: 14, gap: 12 }}>
       <View><T size={18} bold>Votre point du jour</T><T soft size={13}>{new Date() < new Date(run.dueAt) ? `À remplir avant ${time(run.dueAt)}` : `Échéance passée (${time(run.dueAt)}), réponse encore possible`}</T></View>
-      {run.questions.map((q, i) => <View key={i} style={{ gap: 6 }}><T size={14} bold>{q}</T><TextInput multiline maxLength={2000} accessibilityLabel={q} value={answers[i]} onChangeText={(t) => setAnswers((a) => a.map((x, j) => (j === i ? t : x)))} style={{ minHeight: 64, textAlignVertical: "top", borderWidth: 1, borderColor: c.line, borderRadius: 12, padding: 12, fontSize: 16, color: c.ink }} /></View>)}
+      {run.questions.map((q, i) => <View key={i} style={{ gap: 6 }}><T size={14} bold>{q}</T><TextInput multiline maxLength={2000} accessibilityLabel={q} value={answers[i]} onChangeText={(t) => setAnswers((a) => a.map((x, j) => (j === i ? t : x)))} style={{ minHeight: 64, textAlignVertical: "top", borderWidth: 1, borderColor: c.line, borderRadius: 12, padding: 12, fontSize: 16, color: c.ink }} />{me?.filesEnabled && <VoiceAnswer conversationId={run.conversationId} question={q} value={voices[i] ?? null} onChange={(f) => setVoices((l) => l.map((v, j) => (j === i ? f : v)))} onBusy={(b) => setPending((l) => (b ? [...l, i] : l.filter((n) => n !== i)))} />}</View>)}
       {!!error && <Notice>{error}</Notice>}
-      <Button title="Envoyer" disabled={busy || !answers.some((a) => a.trim())} onPress={() => void send(false)} /><Button tone="soft" title="Je suis absent aujourd'hui" disabled={busy} onPress={() => void send(true)} />
+      <Button title="Envoyer" disabled={busy || pending.length > 0 || (!answers.some((a) => a.trim()) && !voices.some(Boolean))} onPress={() => void send(false)} /><Button tone="soft" title="Je suis absent aujourd'hui" disabled={busy} onPress={() => void send(true)} />
     </View>
   );
 }
@@ -29,7 +44,7 @@ function Run({ id, onChange }: { id: string; onChange: () => void }) {
     {run.responses.map((x) => (
       <View key={x.memberId} style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: 14, padding: 14, gap: 10 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><Avatar name={x.name} size={36} /><View style={{ flex: 1 }}><T bold>{x.name}</T><T soft size={12}>{x.absent ? "Absent" : time(x.at)}</T></View>{x.memberId === me?.membershipId && run.canAnswer && !edit && <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setEdit(true)}><T style={{ color: c.link }}>Modifier</T></Pressable>}</View>
-        {!x.absent && run.questions.map((q, i) => (x.answers[i] ? <View key={i}><T soft size={12}>{q}</T><T selectable>{x.answers[i]}</T></View> : null))}
+        {!x.absent && run.questions.map((q, i) => (x.answers[i] || x.voices[i] ? <View key={i}><T soft size={12}>{q}</T>{!!x.answers[i] && <T selectable>{x.answers[i]}</T>}{x.voices[i] && <VoicePlayer file={x.voices[i]} />}</View> : null))}
       </View>))}
     {run.planned && run.missing.length > 0 && <T soft size={13}>{new Date() < new Date(run.dueAt) ? "En attente" : "Sans réponse"} : {run.missing.join(", ")}</T>}
   </>);

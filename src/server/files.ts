@@ -45,8 +45,10 @@ export async function finishUpload(s: AppSession, id: string): Promise<FileDto> 
 export async function fileUrl(s: AppSession, id: string, preview: boolean) {
   const f = await withTenant(s.tenantId, async (tx) => {
     const f = await tx.file.findFirst({ where: { id, state: "READY" }, include: { message: { select: { deletedAt: true } } } });
-    if (!f || (f.message ? f.message.deletedAt : f.uploaderId !== s.membershipId)) throw notFound("Fichier");
-    await access(tx, s, f.conversationId).catch(() => { throw notFound("Fichier"); });
+    if (!f || (f.message ? f.message.deletedAt : !f.dailyRunId && f.uploaderId !== s.membershipId)) throw notFound("Fichier");
+    const { member } = await access(tx, s, f.conversationId).catch(() => { throw notFound("Fichier"); });
+    // Un Daily n'est lisible que des membres du canal, même public.
+    if (f.dailyRunId && !member) throw notFound("Fichier");
     return f;
   });
   const inline = preview && (isImage(f.mime) || isAudio(f.mime));
@@ -54,15 +56,26 @@ export async function fileUrl(s: AppSession, id: string, preview: boolean) {
 }
 
 export async function discardUpload(s: AppSession, id: string) {
-  await withTenant(s.tenantId, (tx) => tx.file.updateMany({ where: { id, uploaderId: s.membershipId, messageId: null }, data: { state: "TRASH" } }));
+  await withTenant(s.tenantId, (tx) => tx.file.updateMany({ where: { id, uploaderId: s.membershipId, messageId: null, dailyRunId: null }, data: { state: "TRASH" } }));
   sweepLater(s.tenantId);
 }
 
 /** Rattache des fichiers à un message, dans sa transaction : tous, ou l'envoi échoue. */
 export async function attachFiles(tx: Tx, s: AppSession, conversationId: string, messageId: string, ids: string[]) {
   for (const [position, id] of ids.entries()) {
-    const { count } = await tx.file.updateMany({ where: { id, conversationId, uploaderId: s.membershipId, messageId: null, state: "READY" }, data: { messageId, position } });
+    const { count } = await tx.file.updateMany({ where: { id, conversationId, uploaderId: s.membershipId, messageId: null, dailyRunId: null, state: "READY" }, data: { messageId, position } });
     if (!count) throw new ApiError(409, "file_gone", "Un fichier joint n'est plus disponible. Ajoutez-le de nouveau.");
+  }
+}
+
+/** Enregistre les réponses vocales d'une personne : une par question. Celles qui ont été remplacées sont effacées. */
+export async function attachVoices(tx: Tx, s: AppSession, conversationId: string, dailyRunId: string, ids: (string | null)[]) {
+  const mine = { dailyRunId, uploaderId: s.membershipId };
+  if ((await tx.file.updateMany({ where: { ...mine, id: { notIn: ids.filter((x) => x !== null) } }, data: { state: "TRASH", dailyRunId: null } })).count) sweepLater(s.tenantId);
+  for (const [position, id] of ids.entries()) {
+    if (!id || (await tx.file.updateMany({ where: { ...mine, id, position, state: "READY" }, data: { position } })).count) continue;
+    const { count } = await tx.file.updateMany({ where: { id, conversationId, uploaderId: s.membershipId, messageId: null, dailyRunId: null, state: "READY", mime: { startsWith: "audio/" } }, data: { dailyRunId, position } });
+    if (!count) throw new ApiError(409, "file_gone", "Une réponse vocale n'est plus disponible. Enregistrez-la de nouveau.");
   }
 }
 
@@ -71,11 +84,11 @@ export async function attachFiles(tx: Tx, s: AppSession, conversationId: string,
  * qu'après l'objet : un échec est repris au passage suivant.
  */
 export async function sweep(tenantId: string) {
-  const rows = await withTenant(tenantId, (tx) => tx.file.findMany({ where: { OR: [{ state: "TRASH" }, { messageId: null, createdAt: { lt: new Date(Date.now() - 2 * 86_400_000) } }] }, select: { id: true }, take: 25 }));
+  const rows = await withTenant(tenantId, (tx) => tx.file.findMany({ where: { OR: [{ state: "TRASH" }, { messageId: null, dailyRunId: null, createdAt: { lt: new Date(Date.now() - 2 * 86_400_000) } }] }, select: { id: true }, take: 25 }));
   // D'abord hors d'usage, pour qu'aucun message ne s'y rattache entre-temps.
   const ids = rows.map((r) => r.id);
   if (!ids.length) return;
-  await withTenant(tenantId, (tx) => tx.file.updateMany({ where: { id: { in: ids }, messageId: null }, data: { state: "TRASH" } }));
+  await withTenant(tenantId, (tx) => tx.file.updateMany({ where: { id: { in: ids }, messageId: null, dailyRunId: null }, data: { state: "TRASH" } }));
   const trash = await withTenant(tenantId, (tx) => tx.file.findMany({ where: { id: { in: ids }, state: "TRASH" }, select: { id: true } }));
   const done = (await Promise.all(trash.map(({ id }) => removeObject(objectKey(tenantId, id)).then(() => id, () => null)))).filter((x) => x !== null);
   if (done.length < trash.length) console.error(JSON.stringify({ at: "files", status: "sweep_failed", count: trash.length - done.length }));
