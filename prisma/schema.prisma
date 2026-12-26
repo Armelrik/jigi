@@ -413,6 +413,7 @@ model Daily {
   timezone       String
   questions      String[]
   active         Boolean      @default(true)
+  remindedOn     DateTime?    @map("reminded_on") @db.Date
   createdBy      String       @map("created_by") @db.Uuid
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
   conversation   Conversation @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: Cascade)
@@ -512,6 +513,7 @@ model Meeting {
   audioOnly      Boolean      @default(false) @map("audio_only")
   mediaProvider  String       @default("livekit") @map("media_provider")
   startedAt      DateTime?    @map("started_at") @db.Timestamptz
+  remindedAt     DateTime?    @map("reminded_at") @db.Timestamptz
   endedAt        DateTime?    @map("ended_at") @db.Timestamptz
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
 

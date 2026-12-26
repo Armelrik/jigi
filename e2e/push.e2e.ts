@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { after, before, test } from "node:test";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { chromium, type Browser } from "playwright";
+import { PrismaClient } from "../src/generated/prisma/client";
 import { BASE, Client, PASSWORD, invited, owner } from "./client";
 
 /** Service de notification simulé (PUSH_TEST_ORIGIN), qui déchiffre comme le ferait un navigateur. */
@@ -72,4 +74,17 @@ test("navigateur : activation, affichage et clic", async () => {
   const shown = () => p.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ title: n.title, body: n.body })));
   await cdp.send("ServiceWorker.deliverPushMessage", { origin: BASE, registrationId: regs[0]!.registrationId, data: JSON.stringify(g) }); for (let i = 0; i < 40 && !(await shown()).length; i++) await p.waitForTimeout(50); assert.deepEqual(await shown(), [{ title: g.title, body: g.body }]);
   await p.getByRole("button", { name: "Désactiver" }).click(); await p.getByRole("button", { name: "Activer sur cet appareil" }).waitFor(); assert.equal((await a.ok("POST", "/push/test", { endpoint: d.endpoint })).sent, false);
+});
+
+test("rappels : réunion et Daily, une seule fois, sauf pour qui a décliné ou déjà répondu", async () => {
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.APP_DATABASE_URL }) }), o = await owner(), [p, q] = await Promise.all([invited(o, "Issa Ba"), invited(o, "Lina Sow")]), people = await o.ok("GET", "/members"), id = (n: string) => people.find((x: { name: string }) => x.name === n).id;
+  const { meeting } = await o.ok("POST", "/meetings", { kind: "SCHEDULED", title: "Comité", startAt: new Date(Date.now() + 8 * 60_000).toISOString(), inviteeIds: [id("Issa Ba"), id("Lina Sow")] }); await q.ok("POST", `/meetings/${meeting.id}/rsvp`, { response: "DECLINED" });
+  const at = new Date(Date.now() + 20 * 60_000), late = at.getUTCHours() === 0 && at.getUTCMinutes() < 20, conversationId = (await o.ok("GET", "/conversations"))[0].id; // juste avant minuit, l'échéance tomberait demain
+  const daily = await o.ok("POST", "/daily", { conversationId, days: [1, 2, 3, 4, 5, 6, 7], dueTime: late ? "23:59" : at.toISOString().slice(11, 16), timezone: "UTC", questions: ["Q"] }); await o.ok("POST", `/daily/${daily.id}/response`, { answers: ["fait"] });
+  const [dev, dq, dhost] = await Promise.all([device(p), device(q), device(o)]);
+  // L'espace est retrouvé par la connexion : /me déclencherait le rappel trop tôt.
+  const u = await prisma.user.findUniqueOrThrow({ where: { email: o.email } }), tenantId = (await prisma.session.findFirstOrThrow({ where: { userId: u.id } })).activeTenantId!;
+  await prisma.$transaction(async (tx) => { await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`; await tx.meeting.update({ where: { id: meeting.id }, data: { createdAt: new Date(Date.now() - 3_600_000) } }); }); await prisma.$disconnect();
+  await Promise.all([o, p, q].map((c) => c.ok("GET", "/me"))); await quiet(); await quiet();
+  const titles = (d: Device) => d.got.map((g) => g.title).sort(); assert.deepEqual(titles(dev), ["Daily · #général", "Réunion dans 8 min"]); assert.deepEqual(titles(dq), ["Daily · #général"]); assert.deepEqual(titles(dhost), ["Réunion dans 8 min"]); assert.equal(dev.got.find((g) => g.title.startsWith("Réunion"))!.body, "Touchez pour rejoindre");
 });

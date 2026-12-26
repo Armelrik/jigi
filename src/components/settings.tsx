@@ -2,6 +2,7 @@
 import { useState } from "react";
 import useSWR from "swr";
 import { NotificationSettings } from "@/components/notifications";
+import { DangerZone } from "@/components/danger";
 import { SecuritySettings } from "@/components/security";
 import { ErrorNote, Field } from "@/components/ui";
 import { useApp } from "@/components/shell/context";
@@ -37,6 +38,7 @@ export function SettingsScreen() {
       {org && can(me.role, "org.manage") && <section className={section}><h2 className={h}>Espace</h2><Form onSave={async (f) => { await api("/organization", "PATCH", f); await mutate(); refreshMe(); }}><div className="grid gap-4 sm:grid-cols-2"><Field label="Nom de l'entreprise"><input className="field" name="name" defaultValue={org.name} required /></Field><Field label="Fuseau horaire" hint="Utilisé dans les e-mails d'invitation."><select className="field" name="timezone" defaultValue={org.timezone}>{[...new Set([org.timezone, ...zones])].map((z) => <option key={z}>{z}</option>)}</select></Field></div></Form></section>}
       {org?.ai.available && can(me.role, "org.manage") && <section className={section}><h2 className={h}>Intelligence artificielle</h2><p className="text-sm text-ink-muted">Propose une synthèse du Daily, toujours relue par un responsable avant publication. Les réponses du jour sont alors transmises à Groq, prestataire situé aux États-Unis ; les noms des membres sont remplacés par des numéros. Prévenez votre équipe avant d&apos;activer.</p><button className={org.ai.enabled ? "btn-soft" : "btn-primary"} onClick={async () => { await api("/organization", "PATCH", { aiEnabled: !org.ai.enabled }); await mutate(); refreshMe(); }}>{org.ai.enabled ? "Désactiver l'IA" : "Activer l'IA"}</button></section>}
       {!!org?.audit.length && <section className={section}><h2 className={h}>Journal d&apos;audit</h2><p className="text-sm text-ink-muted">Actions d&apos;administration récentes. Le contenu des conversations n&apos;y figure jamais.</p><ul className="max-h-80 divide-y divide-line overflow-y-auto text-sm">{org.audit.map((a) => <li key={a.id} className="flex flex-wrap justify-between gap-x-4 py-2"><span>{ACTION[a.action] ?? a.action}<span className="text-ink-muted"> · {a.who}</span></span><time className="text-ink-muted">{new Date(a.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</time></li>)}</ul></section>}
+      <DangerZone className={section} heading={h} />
     </div>
   );
 }

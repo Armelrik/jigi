@@ -13,7 +13,7 @@ export function pushConfig() {
 export const endpointAllowed = (endpoint: string) => allowedPushEndpoint(endpoint, process.env.PUSH_TEST_ORIGIN || undefined);
 
 const DAY = 86_400_000;
-interface Send { userId: string; payload: PushPayload; ttl: number; urgent: boolean }
+export interface Send { userId: string; payload: PushPayload; ttl: number; urgent: boolean }
 
 export async function sendPush(sends: Send[], only?: { endpoint: string }): Promise<number> {
   const c = pushConfig();
@@ -38,7 +38,7 @@ export async function sendPush(sends: Send[], only?: { endpoint: string }): Prom
 }
 
 const later = (fn: () => Promise<unknown>) => { if (pushConfig()) after(async () => { try { await fn(); } catch (e) { console.error(JSON.stringify({ at: "push", error: (e as Error).name })); } }); };
-const link = (tenantId: string, to: string) => `/ouvrir?espace=${tenantId}&vers=${encodeURIComponent(to)}`;
+export const link = (tenantId: string, to: string) => `/ouvrir?espace=${tenantId}&vers=${encodeURIComponent(to)}`;
 
 /** Après la réponse : tout est relu en base, donc un envoi annulé, supprimé ou déjà lu n'alerte personne. */
 export function pushMessage(tenantId: string, messageId: string) {

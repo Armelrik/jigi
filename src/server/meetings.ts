@@ -112,7 +112,7 @@ export async function updateMeeting(s: AppSession, id: string, p: { title?: stri
     if (m.hostId !== s.membershipId) throw forbidden("Seul l'organisateur peut modifier la réunion.");
     if (m.state !== "SCHEDULED") throw new ApiError(409, "state", "Cette réunion a déjà commencé ou est terminée.");
     if (p.startAt && !p.cancel && new Date(p.startAt).getTime() < Date.now() - 5 * 60_000) throw new ApiError(422, "past", "La date choisie est déjà passée.");
-    const row = await tx.meeting.update({ where: { id }, include, data: p.cancel ? { state: "CANCELED", endedAt: new Date() } : { title: p.title, description: p.description === undefined ? undefined : p.description || null, startAt: p.startAt ? new Date(p.startAt) : undefined, durationMin: p.durationMin } });
+    const row = await tx.meeting.update({ where: { id }, include, data: p.cancel ? { state: "CANCELED", endedAt: new Date() } : { title: p.title, description: p.description === undefined ? undefined : p.description || null, startAt: p.startAt ? new Date(p.startAt) : undefined, remindedAt: p.startAt ? null : undefined, durationMin: p.durationMin } });
     // Une nouvelle date redemande une réponse.
     if (p.startAt && !p.cancel) await tx.meetingInvite.updateMany({ where: { meetingId: id }, data: { response: "PENDING" } });
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: p.cancel ? "meeting.cancel" : "meeting.update", target: id });

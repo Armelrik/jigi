@@ -7,9 +7,11 @@ import { PLANS } from "@/domain/plans";
 import { db, withTenant, withUser } from "@/server/db";
 import { kudiConfig } from "@/server/env";
 import { authed } from "@/server/http";
+import { remindLater } from "@/server/reminders";
 import { storageConfig } from "@/server/storage";
 
 export const GET = authed(async ({ s }): Promise<MeDto> => {
+  remindLater(s.tenantId);
   const [orgs, convs, org] = await Promise.all([
     withUser(s.userId, (tx) => tx.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })),
     withTenant(s.tenantId, (tx) => listConversations(tx, s)),

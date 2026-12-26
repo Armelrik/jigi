@@ -34,6 +34,13 @@ async function confirmed(s: AppSession, password: string) {
   return u;
 }
 
+/** Avant un geste irréversible : le mot de passe, ou une connexion par Kudi de moins de quinze minutes s'il n'y en a pas. */
+export async function confirmIdentity(s: AppSession, password?: string) {
+  const [u, session] = await Promise.all([db().user.findUniqueOrThrow({ where: { id: s.userId } }), db().session.findUniqueOrThrow({ where: { id: s.id } })]);
+  if (u.passwordHash) { await confirmed(s, password ?? ""); return; }
+  if (Date.now() - session.createdAt.getTime() > 15 * 60_000) throw new ApiError(403, "reauth", "Par sécurité, déconnectez-vous puis revenez depuis Kudi, et recommencez dans les quinze minutes.");
+}
+
 export async function securityOf(s: AppSession): Promise<SecurityDto> {
   const [u, sessions] = await Promise.all([db().user.findUniqueOrThrow({ where: { id: s.userId } }), db().session.findMany({ where: { userId: s.userId, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" }, take: 30 })]);
   return { hasPassword: !!u.passwordHash, mfa: !!u.totpEnabledAt, mfaAvailable: !!appSecret(), recoveryLeft: u.recoveryCodes.length, sessions: sessions.map((x) => ({ id: x.id, current: x.id === s.id, mobile: x.client === "mobile", agent: x.userAgent, createdAt: x.createdAt.toISOString(), lastSeenAt: x.lastSeenAt.toISOString() })) };

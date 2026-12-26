@@ -3,6 +3,7 @@ import { can } from "@/domain/roles";
 import { PLANS, memberLimit, quotaLevel } from "@/domain/plans";
 import { Name } from "@/lib/schemas";
 import { aiConfig } from "@/server/ai";
+import { deleteOrganization } from "@/server/deletion";
 import { audit } from "@/server/audit";
 import { withTenant } from "@/server/db";
 import { storageUsed } from "@/server/files";
@@ -33,3 +34,5 @@ export const PATCH = authed(async ({ s, read }) => {
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: b.aiEnabled === undefined ? "organization.update" : b.aiEnabled ? "ai.enable" : "ai.disable" });
   });
 });
+export const maxDuration = 60;
+export const DELETE = authed(async ({ s, read }) => { const b = await read(z.object({ name: z.string().max(200), password: z.string().max(200).optional() })); await deleteOrganization(s, b.name, b.password); });
