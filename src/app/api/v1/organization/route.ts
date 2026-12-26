@@ -17,7 +17,7 @@ export const GET = authed(async ({ s }) => withTenant(s.tenantId, async (tx) => 
   return {
     name: s.tenantName, timezone: s.timezone, plan: p.name, room: p.room, maxDuration: p.maxDuration, members: { used: members, limit: memberLimit(s.plan, s.memberLimit) },
     minutes: showUsage ? { used: minutes, limit: p.minutes, level: quotaLevel(minutes, p.minutes) } : null,
-    audit: logs.map((l) => ({ id: l.id, action: l.action, who: l.actorId ? users.get(l.actorId) ?? "Ancien membre" : "Invité", at: l.createdAt.toISOString(), result: l.result })),
+    audit: logs.map((l) => ({ id: l.id, action: l.action, who: l.actorId ? users.get(l.actorId) ?? "Ancien membre" : l.action === "member.kudi_suspend" ? "Kudi" : "Invité", at: l.createdAt.toISOString(), result: l.result })),
   };
 }));
 export const PATCH = authed(async ({ s, read }) => {

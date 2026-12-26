@@ -20,7 +20,7 @@ export async function createOrganization(tx: Tx, p: { name: string; ownerId: str
 }
 
 /** Ajoute (ou réactive) un membre dans la limite de l'offre et le place dans « général ». Contexte d'organisation requis. */
-export async function addMember(tx: Tx, tenantId: string, userId: string, role: Role) {
+export async function addMember(tx: Tx, tenantId: string, userId: string, role: Role, viaKudi = false) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`members:${tenantId}`}))`;
   const existing = await tx.membership.findUnique({ where: { tenantId_userId: { tenantId, userId } } });
   if (existing?.status === "ACTIVE") return existing;
@@ -28,7 +28,7 @@ export async function addMember(tx: Tx, tenantId: string, userId: string, role: 
   const max = memberLimit(org.plan, org.memberLimit);
   if (max !== null && (await tx.membership.count({ where: { status: "ACTIVE" } })) >= max) throw new ApiError(409, "member_limit", `Cette organisation a atteint la limite de ${max} membres de son offre.`);
   const m = existing
-    ? await tx.membership.update({ where: { id: existing.id }, data: { status: "ACTIVE", role } })
+    ? await tx.membership.update({ where: { id: existing.id }, data: { status: "ACTIVE", role, kudiSuspendedAt: null, kudiDetached: !viaKudi && !!existing.kudiSuspendedAt } })
     : await tx.membership.create({ data: { tenantId, userId, role } });
   const general = await tx.conversation.findFirst({ where: { kind: "CHANNEL", name: "général" } });
   if (general) await tx.conversationMember.createMany({ data: [{ tenantId, conversationId: general.id, membershipId: m.id, lastReadSeq: general.lastSeq }], skipDuplicates: true });

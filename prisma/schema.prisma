@@ -190,6 +190,10 @@ model Membership {
   title      String?
   presence   Presence         @default(AUTO)
   lastSeenAt DateTime?        @map("last_seen_at") @db.Timestamptz
+  /// Accès coupé depuis Kudi (null : jamais, ou revenu depuis).
+  kudiSuspendedAt DateTime? @map("kudi_suspended_at") @db.Timestamptz
+  /// Réinvité dans Jigi après une suspension Kudi : n'est plus coupé par le rattrapage quotidien.
+  kudiDetached Boolean @default(false) @map("kudi_detached")
   createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
   user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 

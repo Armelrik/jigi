@@ -4,7 +4,7 @@ import { before, describe, test } from "node:test";
 import { AccessToken } from "livekit-server-sdk";
 import { createHash } from "node:crypto";
 import { seal } from "../src/server/crypto";
-import { Client, PASSWORD, invited, owner } from "./client";
+import { BASE, Client, PASSWORD, invited, owner } from "./client";
 
 let a: Client, m: Client, x: Client, general: string, mid: string, aid: string;
 before(async () => { [a, x] = await Promise.all([owner(), owner("Paul Autre", "Atelier Sahel")]); m = await invited(a, "Moussa Traoré"); general = (await a.ok("GET", "/conversations"))[0].id; mid = (await m.ok("GET", "/me")).membershipId; aid = (await a.ok("GET", "/me")).membershipId; });
@@ -124,6 +124,17 @@ describe("entrée depuis Kudi", () => {
     const b = new Client(); assert.equal((await enter(b, { tenant, user: boss })).to.pathname, "/kudi/activer"); await b.ok("POST", "/kudi/activate"); const me = await b.ok("GET", "/me"); assert.deepEqual([me.org.name, me.org.plan, me.role, me.org.kudi], ["Sahel Négoce", "BUSINESS", "OWNER", true]);
     assert.equal((await enter(e, { tenant, user: staff })).to.pathname, "/"); const s = await e.ok("GET", "/me"); assert.deepEqual([s.org.id, s.role], [me.org.id, "MEMBER"]);
     await b.ok("DELETE", `/members/${s.membershipId}`); assert.equal((await enter(new Client(), { tenant, user: staff })).to.searchParams.get("kudi"), "revoked");
+  });
+  test("désactivation dans Kudi : accès coupé aussitôt, retour possible une fois rétabli, propriétaire remplacé", async () => {
+    const t = { id: randomUUID(), name: "Niger Bois" }, who = (admin: boolean) => ({ id: randomUUID(), email: `${randomUUID()}@exemple.test`, name: "Personne Kudi", admin }), u1 = who(true), u2 = who(true), u3 = who(false);
+    const order = async (over: Record<string, unknown> = {}, userIds = [u3.id], key = secret) => { const token = seal({ v: 1, kind: "suspend", jti: randomUUID(), exp: Math.floor(Date.now() / 1000) + 300, retry: false, spaces: [{ tenantId: t.id, userIds }], ...over }, key); const send = async () => (await fetch(`${BASE}/api/v1/kudi/suspend`, { method: "POST", body: JSON.stringify({ token }) })).status; return { status: await send(), send }; };
+    const b = new Client(); await enter(b, { tenant: t, user: u1 }); await b.ok("POST", "/kudi/activate"); const c = new Client(), d = new Client(); await enter(c, { tenant: t, user: u2 }); await enter(d, { tenant: t, user: u3 });
+    assert.equal((await order({}, [u3.id], "z".repeat(40))).status, 401); assert.equal((await order({ exp: 1 })).status, 401); assert.equal((await order({ spaces: [{ tenantId: randomUUID(), userIds: [u3.id] }] })).status, 200); assert.equal((await d.call("GET", "/me")).status, 200);
+    const before = await (async () => { const loc = (await d.raw("/kudi/demarrer")).headers.get("location")!; return `/kudi/retour?passe=${seal({ v: 1, jti: randomUUID(), state: new URL(loc).searchParams.get("state"), exp: Math.floor(Date.now() / 1000) + 59, plan: "PREMIUM", option: false, maxUsers: 25, tenant: t, user: u3 }, secret)}`; })();
+    const o = await order(); assert.equal(o.status, 200); assert.equal(await o.send(), 401); assert.equal((await d.call("GET", "/me")).status, 401); assert.equal((await c.call("GET", "/me")).status, 200);
+    assert.equal(new URL((await d.raw(before)).headers.get("location")!).searchParams.get("kudi"), "revoked", "laissez-passer antérieur à la coupure");
+    await new Promise((r) => setTimeout(r, 1100)); assert.equal((await enter(d, { tenant: t, user: u3 })).to.pathname, "/"); assert.equal((await d.ok("GET", "/me")).role, "MEMBER");
+    await order({}, [u1.id]); assert.equal((await b.call("GET", "/me")).status, 401); assert.equal((await c.ok("GET", "/me")).role, "ADMIN"); await enter(c, { tenant: t, user: u2 }); assert.equal((await c.ok("GET", "/me")).role, "OWNER");
   });
   test("laissez-passer rejoué, expiré, mal signé ou d'un autre navigateur : refusé", async () => {
     const c = new Client(), t = { tenant: { id: randomUUID(), name: "X" }, user: { ...boss, id: randomUUID(), email: `${randomUUID()}@exemple.test` } }; const r = await enter(c, t); assert.equal(r.to.pathname, "/kudi/activer"); assert.equal(new URL((await c.raw(r.url)).headers.get("location")!).searchParams.get("kudi"), "expire");
