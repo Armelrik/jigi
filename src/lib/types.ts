@@ -5,7 +5,7 @@ export interface ConversationDto {
   id: string; kind: "CHANNEL" | "DM"; name: string; topic: string | null; visibility: "PUBLIC" | "PRIVATE"; joined: boolean;
   unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean;
 }
-export interface FileDto { id: string; name: string; size: number; image: boolean }
+export interface FileDto { id: string; name: string; size: number; image: boolean; audio: boolean }
 export interface SharedFileDto extends FileDto { by: string; at: string; conversationId: string; where: string }
 export interface DailyDto {
   id: string; conversationId: string; channel: string; days: number[]; dueTime: string; timezone: string; questions: string[]; active: boolean; canManage: boolean;
@@ -37,5 +37,5 @@ export interface RoomInfo {
 export type JoinResult = { state: "waiting" } | { state: "admitted"; url: string; token: string; attendeeId: string };
 export interface MeDto {
   user: { id: string; name: string; email: string; emailVerified: boolean }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
-  org: { id: string; name: string; plan: string; timezone: string; kudi: boolean }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null; filesEnabled: boolean;
+  org: { id: string; name: string; plan: string; timezone: string; kudi: boolean }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null; filesEnabled: boolean; aiEnabled: boolean;
 }

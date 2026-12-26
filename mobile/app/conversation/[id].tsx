@@ -6,18 +6,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Ionicons } from "@expo/vector-icons";
 import { fileSize } from "../../../src/domain/files";
-import type { MessageDto, MessagePage } from "../../../src/lib/types";
+import type { FileDto, MessageDto, MessagePage } from "../../../src/lib/types";
 import { RequestError, api } from "@/api";
+import { useAttachments } from "@/attach";
 import { openRoom, startMeeting } from "@/call";
 import { dayLabel, plain, time } from "@/format";
 import { outbox, saveOutbox, type Draft } from "@/outbox";
 import { useSession } from "@/session";
 import { Avatar, BRAND, Button, Notice, T, useColors } from "@/ui";
 
-type Row = { key: string; at: string; name: string; own: boolean; body: string; m?: MessageDto; draft?: Draft };
+type Row = { key: string; at: string; name: string; own: boolean; body: string; files: FileDto[]; m?: MessageDto; draft?: Draft };
 
 export default function Conversation() {
-  const { id, name, channel } = useLocalSearchParams<{ id: string; name: string; channel?: string }>(), { me } = useSession(), c = useColors(), inset = useSafeAreaInsets(), header = useHeaderHeight();
+  const { id, name, channel } = useLocalSearchParams<{ id: string; name: string; channel?: string }>(), { me } = useSession(), c = useColors(), inset = useSafeAreaInsets(), header = useHeaderHeight(), att = useAttachments(id);
   const [items, setItems] = useState<Map<string, MessageDto>>(new Map()), [drafts, setDrafts] = useState<Draft[]>(() => outbox().filter((d) => d.conversationId === id)), [text, setText] = useState(""), [error, setError] = useState(""), [more, setMore] = useState(false);
   const rev = useRef<number | null>(null), pulling = useRef(false), sending = useRef(false), read = useRef(0);
   const merge = (list: MessageDto[]) => setItems((old) => { const n = new Map(old); for (const x of list) { const o = n.get(x.id); if (!o || o.rev <= x.rev) n.set(x.id, x); } return n; });
@@ -40,7 +41,7 @@ export default function Conversation() {
     try {
       for (let d = outbox().find((x) => x.conversationId === id && !x.error); d; d = outbox().find((x) => x.conversationId === id && !x.error)) {
         const cur = d;
-        try { const m = await api<MessageDto>(`/conversations/${id}/messages`, "POST", { clientId: cur.clientId, body: cur.body }); merge([m]); saveOutbox(outbox().filter((x) => x.clientId !== cur.clientId)); }
+        try { const m = await api<MessageDto>(`/conversations/${id}/messages`, "POST", { clientId: cur.clientId, body: cur.body, fileIds: cur.files?.map((f) => f.id) }); merge([m]); saveOutbox(outbox().filter((x) => x.clientId !== cur.clientId)); }
         catch (e) { const s = e instanceof RequestError ? e.status : 0; if (s === 0 || s === 401 || s === 429 || s >= 500) break; saveOutbox(outbox().map((x) => (x.clientId === cur.clientId ? { ...x, error: (e as Error).message } : x))); }
       }
     } finally { sending.current = false; sync(); }
@@ -50,11 +51,12 @@ export default function Conversation() {
     const t = setInterval(tick, 3_000), s = AppState.addEventListener("change", tick); return () => { clearInterval(t); s.remove(); };
   }, [pull, flush]);
 
-  const send = () => { const body = text.trim(); if (!body) return; saveOutbox([...outbox(), { clientId: randomUUID(), conversationId: id, body, at: new Date().toISOString() }]); setText(""); sync(); void flush(); };
+  const ready = !att.busy && (!!text.trim() || att.list.some((x) => x.file));
+  const send = () => { const body = text.trim(); if (!ready) return; saveOutbox([...outbox(), { clientId: randomUUID(), conversationId: id, body, at: new Date().toISOString(), files: att.take() }]); setText(""); sync(); void flush(); };
   const sorted = [...items.values()].sort((a, b) => b.seq - a.seq), known = new Set(sorted.map((x) => x.clientId));
   const rows: Row[] = [
-    ...drafts.filter((d) => !known.has(d.clientId)).reverse().map((d) => ({ key: d.clientId, at: d.at, name: me?.user.name ?? "", own: true, body: d.body, draft: d })),
-    ...sorted.map((m) => ({ key: m.clientId, at: m.createdAt, name: m.senderName, own: m.senderId === me?.membershipId, body: m.body, m })),
+    ...drafts.filter((d) => !known.has(d.clientId)).reverse().map((d) => ({ key: d.clientId, at: d.at, name: me?.user.name ?? "", own: true, body: d.body, files: d.files ?? [], draft: d })),
+    ...sorted.map((m) => ({ key: m.clientId, at: m.createdAt, name: m.senderName, own: m.senderId === me?.membershipId, body: m.body, files: m.files, m })),
   ];
   const older = async () => { const min = sorted[sorted.length - 1]?.seq; if (!more || !min) return; setMore(false); try { const p = await api<MessagePage>(`/conversations/${id}/messages?before=${min}`); merge(p.messages); setMore(p.hasMore); } catch { setMore(true); } };
   return (
@@ -71,8 +73,8 @@ export default function Conversation() {
               <View style={{ flex: 1, alignItems: "flex-start" }}>
                 {head && <T size={13} bold style={{ marginBottom: 3 }}>{r.name} <T soft size={12}>{time(r.at)}</T></T>}
                 <View style={{ backgroundColor: r.own ? c.tint : c.surface, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, opacity: r.draft ? 0.65 : 1, maxWidth: "96%" }}>
-                  {r.m?.kind === "CALL" ? <View style={{ gap: 8 }}><T>{r.m.call?.live ? "Appel en cours" : "Appel terminé"}</T>{r.m.call?.live && <Button title="Rejoindre" onPress={() => void openRoom(r.m!.call!.code)} />}</View> : <T soft={r.m?.deleted} selectable>{r.m?.deleted ? "Message supprimé" : plain(r.body)}{r.m?.edited && !r.m.deleted ? <T soft size={11}> (modifié)</T> : null}</T>}
-                  {r.m?.files.map((f) => <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={`Ouvrir ${f.name}`} onPress={() => void api<{ url: string }>(`/files/${f.id}`).then((x) => Linking.openURL(x.url)).catch((e: Error) => setError(e.message))} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}><Ionicons name={f.image ? "image-outline" : "document-outline"} size={20} color={BRAND} /><T>{f.name} ({fileSize(f.size)})</T></Pressable>)}
+                  {!r.body && r.files.length && !r.m?.deleted ? null : r.m?.kind === "CALL" ? <View style={{ gap: 8 }}><T>{r.m.call?.live ? "Appel en cours" : "Appel terminé"}</T>{r.m.call?.live && <Button title="Rejoindre" onPress={() => void openRoom(r.m!.call!.code)} />}</View> : <T soft={r.m?.deleted} selectable>{r.m?.deleted ? "Message supprimé" : plain(r.body)}{r.m?.edited && !r.m.deleted ? <T soft size={11}> (modifié)</T> : null}</T>}
+                  {r.files.map((f) => <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={`Ouvrir ${f.name}`} onPress={() => void api<{ url: string }>(`/files/${f.id}`).then((x) => Linking.openURL(x.url)).catch((e: Error) => setError(e.message))} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}><Ionicons name={f.image ? "image-outline" : "document-outline"} size={20} color={BRAND} /><T>{f.name} ({fileSize(f.size)})</T></Pressable>)}
                 </View>
                 {!!r.m?.reactions.length && <T size={13} style={{ marginTop: 3 }}>{r.m.reactions.map((x) => `${x.emoji} ${x.by.length}`).join("   ")}</T>}
                 {r.draft && <T size={12} soft onPress={r.draft.error ? () => { saveOutbox(outbox().filter((x) => x.clientId !== r.draft!.clientId)); setText(r.draft!.body); sync(); } : undefined}>{r.draft.error ? `${r.draft.error} Touchez pour corriger.` : "En attente d'envoi"}</T>}
@@ -81,9 +83,14 @@ export default function Conversation() {
           </View>
         );
       }} />
+      {att.list.length > 0 && <View style={{ backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.line, paddingHorizontal: 12, paddingTop: 8, gap: 6 }}>{att.list.map((x) => (
+        <View key={x.key} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><Ionicons name="document-outline" size={20} color={BRAND} /><View style={{ flex: 1 }}><T size={14} numberOfLines={1}>{x.name}</T><T soft size={12}>{x.error ?? (x.file ? fileSize(x.file.size) : `Envoi… ${Math.round(x.progress * 100)} %`)}</T></View>
+          {x.error && <Pressable accessibilityRole="button" accessibilityLabel={`Réessayer ${x.name}`} hitSlop={10} onPress={() => att.retry(x)}><Ionicons name="refresh" size={22} color={BRAND} /></Pressable>}
+          <Pressable accessibilityRole="button" accessibilityLabel={`Retirer ${x.name}`} hitSlop={10} onPress={() => att.remove(x)}><Ionicons name="close" size={22} color={c.soft} /></Pressable></View>))}</View>}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, padding: 10, paddingBottom: Math.max(10, inset.bottom), backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.line }}>
+        {me?.filesEnabled && <Pressable accessibilityRole="button" accessibilityLabel="Joindre un fichier" onPress={() => void att.pick().catch(() => setError("Impossible d'ouvrir vos fichiers."))} style={{ width: 40, height: 48, alignItems: "center", justifyContent: "center" }}><Ionicons name="attach" size={26} color={c.soft} /></Pressable>}
         <TextInput multiline value={text} onChangeText={setText} maxLength={4000} placeholder="Écrire un message" placeholderTextColor={c.soft} accessibilityLabel="Écrire un message" style={{ flex: 1, maxHeight: 120, borderRadius: 12, borderWidth: 1, borderColor: c.line, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: c.ink }} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Envoyer" onPress={send} disabled={!text.trim()} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, opacity: text.trim() ? 1 : 0.5, alignItems: "center", justifyContent: "center" }}><Ionicons name="send" size={20} color="#fff" /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Envoyer" onPress={send} disabled={!ready} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, opacity: ready ? 1 : 0.5, alignItems: "center", justifyContent: "center" }}><Ionicons name="send" size={20} color="#fff" /></Pressable>
       </View>
     </KeyboardAvoidingView>
   );

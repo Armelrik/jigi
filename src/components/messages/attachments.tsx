@@ -1,5 +1,5 @@
 "use client";
-import { Download, FileText, RotateCcw, X } from "lucide-react";
+import { Download, FileText, Mic, RotateCcw, SendHorizontal, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { FILES_PER_MESSAGE, fileSize } from "@/domain/files";
 import { api, message } from "@/lib/api";
@@ -43,8 +43,36 @@ export const UploadList = ({ uploads }: { uploads: ReturnType<typeof useUploads>
       {u.error && <button type="button" onClick={() => uploads.retry(u)} aria-label={`Réessayer ${u.source.name}`}><RotateCcw className="h-4 w-4" /></button>}<button type="button" onClick={() => uploads.remove(u)} aria-label={`Retirer ${u.source.name}`}><X className="h-4 w-4" /></button>
       {!u.file && !u.error && <span className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-brand-500 transition-transform" style={{ transform: `scaleX(${u.progress})` }} />}</li>))}</ul>
 );
+const VOICE_MAX = 300, FORMATS = ["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
+export const canRecord = () => typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+/** Message vocal : 24 kbit/s, soit moins de 200 Ko par minute. Le micro est libéré dès la fin. */
+export function VoiceRecorder({ onDone, onCancel }: { onDone: (f: File) => void; onCancel: () => void }) {
+  const [seconds, setSeconds] = useState(0), [error, setError] = useState(""), rec = useRef<MediaRecorder | null>(null), keep = useRef(false), done = useRef(onDone); done.current = onDone;
+  useEffect(() => {
+    let stream: MediaStream | undefined, gone = false, timer: ReturnType<typeof setInterval> | undefined;
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then((s) => {
+      if (gone) return s.getTracks().forEach((t) => t.stop());
+      stream = s; const type = FORMATS.find((f) => MediaRecorder.isTypeSupported(f)), r = new MediaRecorder(s, { mimeType: type, audioBitsPerSecond: 24_000 }), parts: Blob[] = [], start = Date.now(); rec.current = r;
+      r.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+      r.onstop = () => { clearInterval(timer); s.getTracks().forEach((t) => t.stop()); const mime = r.mimeType.split(";")[0] || "audio/webm"; if (keep.current && parts.length) done.current(new File(parts, `Message vocal.${mime === "audio/mp4" ? "m4a" : mime === "audio/ogg" ? "ogg" : "webm"}`, { type: mime })); };
+      r.start(1000); timer = setInterval(() => { const n = Math.floor((Date.now() - start) / 1000); setSeconds(n); if (n >= VOICE_MAX && r.state === "recording") { keep.current = true; r.stop(); } }, 250);
+    }).catch(() => setError("Le micro n'est pas accessible. Autorisez-le dans votre navigateur."));
+    return () => { gone = true; clearInterval(timer); if (rec.current?.state === "recording") rec.current.stop(); else stream?.getTracks().forEach((t) => t.stop()); };
+  }, []);
+  return (
+    <div className="flex h-[46px] items-center gap-2" role="group" aria-label="Message vocal">
+      <button type="button" className="icon-btn" aria-label="Annuler l'enregistrement" onClick={onCancel}><Trash2 className="h-5 w-5" /></button>
+      <p className="flex flex-1 items-center gap-2 text-sm" role={error ? "alert" : "status"}>{error || <><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />Enregistrement… <b className="tabular-nums">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</b></>}</p>
+      <button type="button" className="btn-primary h-[46px] w-14 p-0" disabled={!!error || seconds < 1} aria-label="Envoyer le message vocal" onClick={() => { keep.current = true; rec.current?.stop(); }}><SendHorizontal className="h-5 w-5" /></button>
+    </div>
+  );
+}
+export const MicButton = ({ onClick }: { onClick: () => void }) => <button type="button" className="btn-primary h-[46px] w-14 shrink-0 p-0" onClick={onClick} aria-label="Enregistrer un message vocal" title="Enregistrer un message vocal"><Mic className="h-5 w-5" /></button>;
+
 export const FileList = ({ files }: { files: FileDto[] }) => files.length === 0 ? null : (
-  <div className="mt-1 flex max-w-[680px] flex-wrap items-start gap-2" onClick={(e) => e.stopPropagation()}>{files.map((f) => f.image
+  <div className="mt-1 flex max-w-[680px] flex-wrap items-start gap-2" onClick={(e) => e.stopPropagation()}>{files.map((f) => f.audio
+    ? <audio key={f.id} controls preload="none" src={`/api/v1/files/${f.id}?apercu`} aria-label={f.name} className="h-11 w-72 max-w-full" />
+    : f.image
     // eslint-disable-next-line @next/next/no-img-element
     ? <a key={f.id} href={`/api/v1/files/${f.id}`} title={`Télécharger ${f.name} (${fileSize(f.size)})`} className="block overflow-hidden rounded-xl border border-line"><img src={`/api/v1/files/${f.id}?apercu`} alt={f.name} loading="lazy" className="h-48 w-auto min-w-24 max-w-full bg-surface-muted object-contain" /></a>
     : <a key={f.id} href={`/api/v1/files/${f.id}`} className="flex w-72 max-w-full items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm hover:bg-surface-muted"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-tint text-link"><FileText className="h-5 w-5" /></span><span className="min-w-0 flex-1"><b className="block truncate font-semibold">{f.name}</b><span className="text-xs text-ink-muted">{fileSize(f.size)}</span></span><Download className="h-4 w-4 shrink-0 text-ink-muted" /></a>)}</div>

@@ -15,6 +15,8 @@ export function cleanName(raw: string): string {
 /** Seules ces images s'affichent dans la conversation ; tout le reste se télécharge (SVG et HTML compris). */
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 export const isImage = (mime: string) => IMAGE_TYPES.includes(mime);
+/** Messages vocaux et sons : écoutés dans la conversation. */
+export const isAudio = (mime: string) => /^audio\/(webm|mp4|x-m4a|mpeg|ogg|wav|aac)$/.test(mime);
 export const cleanMime = (m: string) => (/^[\w.+-]+\/[\w.+-]+$/.test(m) ? m.toLowerCase() : "application/octet-stream");
 export const disposition = (name: string) => `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 export function fileSize(n: number): string {

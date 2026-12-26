@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
-import { ClipboardCheck, ListTodo, Plus, Send, Settings2, Trash2, X } from "lucide-react";
+import { ClipboardCheck, ListTodo, Plus, Send, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { Avatar, Empty, ErrorNote, Field, Modal } from "@/components/ui";
 import { useApp, useConversations, useDailies } from "@/components/shell/context";
+import type { SummaryDto } from "@/domain/daily-summary";
 import { DEFAULT_QUESTIONS, WEEKDAYS, recapText } from "@/domain/daily";
 import { api, get, message } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -64,19 +65,25 @@ function AnswerForm({ run, onDone, onCancel }: { run: DailyRunDto; onDone: () =>
   );
 }
 
-function RecapDialog({ run, onClose }: { run: DailyRunDto; onClose: () => void }) {
-  const [text, setText] = useState(() => recapText(`Daily du ${longDay(run.day)}`, run.questions, run.responses, run.missing)), [clientId] = useState(() => crypto.randomUUID()), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  return <Modal title="Récapitulatif" onClose={onClose}><form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { await api(`/daily/${run.id}/recap`, "POST", { clientId, text }); onClose(); } catch (err) { setError(message(err)); setBusy(false); } }}><Field label={`Relisez et corrigez avant de publier dans #${run.channel}`}><textarea className="field" rows={14} maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} /></Field><ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={busy || !text.trim()}>Publier dans le canal</button></form></Modal>;
+function RecapDialog({ run, onClose, onAssign }: { run: DailyRunDto; onClose: () => void; onAssign: (a: { title: string; who?: string }) => void }) {
+  const { me } = useApp(), [text, setText] = useState(() => recapText(`Daily du ${longDay(run.day)}`, run.questions, run.responses, run.missing)), [clientId] = useState(() => crypto.randomUUID()), [error, setError] = useState(""), [busy, setBusy] = useState<"" | "ai" | "send">(""), [ai, setAi] = useState<SummaryDto | null>(null);
+  return (
+    <Modal title="Récapitulatif" onClose={onClose}><form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); setBusy("send"); setError(""); try { await api(`/daily/${run.id}/recap`, "POST", { clientId, text, jobId: ai?.jobId }); onClose(); } catch (err) { setError(message(err)); setBusy(""); } }}>
+      {me.aiEnabled && <button type="button" className="btn-soft w-full" disabled={!!busy} onClick={async () => { setBusy("ai"); setError(""); try { const r = await api<SummaryDto>(`/daily/${run.id}/summary`, "POST", { day: run.day }); setAi(r); setText(r.text); } catch (err) { setError(message(err)); } setBusy(""); }}><Sparkles className="h-4 w-4" />{busy === "ai" ? "Synthèse en cours…" : ai ? "Refaire la synthèse" : "Proposer une synthèse"}</button>}
+      {ai && <p className="rounded-lg bg-amber-500/15 px-3 py-2 text-sm">Proposition de l&apos;IA : comparez-la aux réponses avant de publier.</p>}
+      <Field label={`Relisez et corrigez avant de publier dans #${run.channel}`}><textarea className="field" rows={14} maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+      {!!ai?.actions.length && <fieldset><legend className="mb-1.5 text-sm font-medium">Actions proposées</legend><ul className="divide-y divide-line rounded-lg border border-line">{ai.actions.map((a, i) => <li key={i} className="flex items-center gap-3 px-3 py-2 text-sm"><span className="min-w-0 flex-1">{a.title}{a.assignee && <span className="text-ink-muted"> · {a.assignee}</span>}</span><button type="button" className="btn-soft px-3 py-1.5 text-xs" onClick={() => onAssign({ title: a.title, who: run.members.find((m) => m.name === a.assignee)?.id })}>Confier</button></li>)}</ul></fieldset>}
+      <ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={!!busy || !text.trim()}>Publier dans le canal</button></form></Modal>);
 }
-function ActionDialog({ run, onClose, onDone }: { run: DailyRunDto; onClose: () => void; onDone: () => void }) {
+function ActionDialog({ run, draft, onClose, onDone }: { run: DailyRunDto; draft?: { title: string; who?: string }; onClose: () => void; onDone: () => void }) {
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   return <Modal title="Nouvelle action" onClose={onClose}><form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); setBusy(true); const f = new FormData(e.currentTarget); try { await api("/actions", "POST", { dailyId: run.id, title: f.get("title"), assigneeId: f.get("who"), dueOn: f.get("due") || null }); onDone(); onClose(); } catch (err) { setError(message(err)); setBusy(false); } }}>
-    <Field label="Action"><input name="title" className="field" maxLength={200} required autoFocus /></Field><div className="grid grid-cols-2 gap-3"><Field label="Responsable"><select name="who" className="field" required defaultValue=""><option value="" disabled>Choisir</option>{run.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field><Field label="Échéance (facultatif)"><input name="due" type="date" className="field" /></Field></div>
+    <Field label="Action"><input name="title" className="field" maxLength={200} defaultValue={draft?.title} required autoFocus /></Field><div className="grid grid-cols-2 gap-3"><Field label="Responsable"><select name="who" className="field" required defaultValue={draft?.who ?? ""}><option value="" disabled>Choisir</option>{run.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field><Field label="Échéance (facultatif)"><input name="due" type="date" className="field" /></Field></div>
     <ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={busy}>Confier l&apos;action</button></form></Modal>;
 }
 
 function Run({ id, onChange }: { id: string; onChange: () => void }) {
-  const [day, setDay] = useState(""), { data: run, error, mutate } = useSWR<DailyRunDto>(`/daily/${id}${day ? `?jour=${day}` : ""}`, get, { refreshInterval: 15_000, keepPreviousData: true }), [edit, setEdit] = useState(false), [recap, setRecap] = useState(false), [action, setAction] = useState(false);
+  const [day, setDay] = useState(""), { data: run, error, mutate } = useSWR<DailyRunDto>(`/daily/${id}${day ? `?jour=${day}` : ""}`, get, { refreshInterval: 15_000, keepPreviousData: true }), [edit, setEdit] = useState(false), [recap, setRecap] = useState(false), [action, setAction] = useState<{ title: string; who?: string } | null>(null);
   if (!run) return <ErrorNote>{error && message(error)}</ErrorNote>;
   const done = () => { setEdit(false); void mutate(); onChange(); }, past = run.history.filter((d) => !(run.isToday && d === run.day));
   return (
@@ -89,9 +96,9 @@ function Run({ id, onChange }: { id: string; onChange: () => void }) {
           {!r.absent && <dl className="mt-3 space-y-3 text-sm">{run.questions.map((q, i) => r.answers[i] && <div key={i}><dt className="text-xs font-medium text-ink-muted">{q}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words">{r.answers[i]}</dd></div>)}</dl>}</article>)}
         {run.planned && run.missing.length > 0 && <p className="text-sm text-ink-muted">{run.isToday && new Date() < new Date(run.dueAt) ? "En attente" : "Sans réponse"} : {run.missing.join(", ")}</p>}
       </div>
-      <section><div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-bold">Actions</h2>{run.canManage && <button className="btn-soft px-3 py-1.5" onClick={() => setAction(true)}><Plus className="h-4 w-4" />Ajouter</button>}</div>
+      <section><div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-bold">Actions</h2>{run.canManage && <button className="btn-soft px-3 py-1.5" onClick={() => setAction({ title: "" })}><Plus className="h-4 w-4" />Ajouter</button>}</div>
         <div className="card">{run.actions.length ? <ul className="divide-y divide-line">{run.actions.map((a) => <ActionRow key={a.id} a={a} onChange={() => void mutate()} />)}</ul> : <Empty icon={ListTodo} title="Aucune action en cours" />}</div></section>
-      {recap && <RecapDialog run={run} onClose={() => setRecap(false)} />}{action && <ActionDialog run={run} onClose={() => setAction(false)} onDone={() => void mutate()} />}
+      {recap && <RecapDialog run={run} onClose={() => setRecap(false)} onAssign={setAction} />}{action && <ActionDialog run={run} draft={action} onClose={() => setAction(null)} onDone={() => void mutate()} />}
     </div>
   );
 }

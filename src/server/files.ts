@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { after } from "next/server";
-import { FILE_MAX, IMAGE_TYPES, cleanMime, cleanName, disposition, fileSize, isBlocked, isImage } from "@/domain/files";
+import { FILE_MAX, IMAGE_TYPES, cleanMime, cleanName, disposition, fileSize, isAudio, isBlocked, isImage } from "@/domain/files";
 import { PLANS } from "@/domain/plans";
 import type { FileDto, SharedFileDto } from "@/lib/types";
 import { access } from "./chat";
@@ -10,7 +10,7 @@ import { ApiError, forbidden, notFound } from "./http";
 import type { AppSession } from "./session";
 import { downloadUrl, objectKey, removeObject, storageConfig, storedSize, uploadUrl } from "./storage";
 
-export const fileDto = (f: { id: string; name: string; size: number; mime: string }): FileDto => ({ id: f.id, name: f.name, size: f.size, image: isImage(f.mime) });
+export const fileDto = (f: { id: string; name: string; size: number; mime: string }): FileDto => ({ id: f.id, name: f.name, size: f.size, image: isImage(f.mime), audio: isAudio(f.mime) });
 export const storageUsed = async (tx: Tx) => (await tx.file.aggregate({ where: { state: { not: "TRASH" } }, _sum: { size: true } }))._sum.size ?? 0;
 
 /** Réserve la place, puis donne un lien d'envoi valable cinq minutes pour ce seul fichier. */
@@ -49,7 +49,7 @@ export async function fileUrl(s: AppSession, id: string, preview: boolean) {
     await access(tx, s, f.conversationId).catch(() => { throw notFound("Fichier"); });
     return f;
   });
-  const inline = preview && isImage(f.mime);
+  const inline = preview && (isImage(f.mime) || isAudio(f.mime));
   return { inline, url: await downloadUrl(objectKey(s.tenantId, id), { type: inline ? f.mime : "application/octet-stream", disposition: inline ? "inline" : disposition(f.name), seconds: inline ? 300 : 60 }) };
 }
 

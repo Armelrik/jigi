@@ -2,11 +2,11 @@
 
 Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les réseaux lents. Application web installable (PWA) et application mobile.
 
-- **Messages** : canaux publics et privés, discussions à deux, mentions, réponses, réactions, recherche. Un message écrit hors connexion part au retour du réseau, sans doublon.
+- **Messages** : canaux publics et privés, discussions à deux, mentions, réponses, réactions, messages vocaux, recherche. Un message écrit hors connexion part au retour du réseau, sans doublon.
 - **Réunions** : appel immédiat, réunion planifiée, invités externes par lien et sans compte, salle d'attente, partage d'écran, main levée, discussion.
 - **Jigi Lite** : vidéo réduite ou audio seul, avec l'estimation des données consommées.
 - **Agenda** : mois et semaine, invitations, réponses, export ICS.
-- **Daily** : point d'équipe écrit rattaché à un canal, récapitulatif relu avant publication, actions confiées et suivies.
+- **Daily** : point d'équipe écrit rattaché à un canal, récapitulatif relu avant publication (synthèse par IA facultative), actions confiées et suivies.
 - **Documents et fichiers joints** : 50 Mo au plus par fichier, aperçu des images, quota par offre. Stockage S3 privé, liens signés de courte durée.
 - **Notifications** : messages, mentions, appels et réunions, même application fermée. Le texte des messages n'y figure que si la personne le demande.
 - **Comptes** : double authentification par application, codes de secours, appareils connectés révocables.

@@ -13,14 +13,16 @@ export interface Entitlements {
   maxDuration: number;
   /** Fichiers joints, en octets ; null = selon contrat. */
   storage: number | null;
+  /** Fonctions d'IA, si un administrateur les active. */
+  ai: boolean;
 }
 
 const MB = 1024 * 1024;
 export const PLANS: Record<PlanCode, Entitlements> = {
-  FREE: { name: "Free", members: 5, room: 5, minutes: 150, maxDuration: 40, storage: 250 * MB },
-  TEAM: { name: "Team", members: 10, room: 10, minutes: 2000, maxDuration: 240, storage: 5 * 1024 * MB },
-  BUSINESS: { name: "Business", members: 30, room: 20, minutes: 6000, maxDuration: 480, storage: 20 * 1024 * MB },
-  ENTERPRISE: { name: "Enterprise", members: null, room: 50, minutes: null, maxDuration: 720, storage: null },
+  FREE: { name: "Free", members: 5, room: 5, minutes: 150, maxDuration: 40, storage: 250 * MB, ai: false },
+  TEAM: { name: "Team", members: 10, room: 10, minutes: 2000, maxDuration: 240, storage: 5 * 1024 * MB, ai: true },
+  BUSINESS: { name: "Business", members: 30, room: 20, minutes: 6000, maxDuration: 480, storage: 20 * 1024 * MB, ai: true },
+  ENTERPRISE: { name: "Enterprise", members: null, room: 50, minutes: null, maxDuration: 720, storage: null, ai: true },
 };
 
 /** Offre Jigi ouverte par une offre Kudi : Starter → Free, option Business/Agency → Team, incluse dans Premium et Enterprise. */

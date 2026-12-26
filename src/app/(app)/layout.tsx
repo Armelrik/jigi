@@ -6,5 +6,5 @@ import { requirePageSession } from "@/server/session";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const s = await requirePageSession();
   const orgs = await withUser(s.userId, (tx) => tx.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }));
-  return <Shell me={{ user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence, org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked }, orgs, unread: 0, mentions: 0, kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig() }}>{children}</Shell>;
+  return <Shell me={{ user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence, org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked }, orgs, unread: 0, mentions: 0, kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(), aiEnabled: false /* précisé par /me */ }}>{children}</Shell>;
 }

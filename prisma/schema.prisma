@@ -41,6 +41,13 @@ enum FileState {
   TRASH
 }
 
+enum AiState {
+  RUNNING
+  DONE
+  FAILED
+  APPROVED
+}
+
 enum ActionStatus {
   TODO
   DOING
@@ -218,6 +225,8 @@ model Organization {
   kudiTenantId String?  @unique @map("kudi_tenant_id") @db.Uuid
   /// Nombre de membres fixé par Kudi quand l'organisation y est liée ; sinon limite de l'offre.
   memberLimit  Int?     @map("member_limit")
+  /// Accord explicite d'un administrateur pour les fonctions d'IA.
+  aiEnabled    Boolean  @default(false) @map("ai_enabled")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("organizations")
@@ -462,6 +471,24 @@ model Action {
   @@index([dailyId, status])
   @@index([tenantId, assigneeId, status])
   @@map("actions")
+}
+
+/// Demande faite à l'IA : modèle, coût, suite donnée. Jamais le contenu.
+model AiJob {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  kind          String
+  sourceId      String   @map("source_id") @db.Uuid
+  model         String
+  promptVersion Int      @map("prompt_version")
+  state         AiState  @default(RUNNING)
+  tokensIn      Int      @default(0) @map("tokens_in")
+  tokensOut     Int      @default(0) @map("tokens_out")
+  requestedBy   String   @map("requested_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([tenantId, createdAt])
+  @@map("ai_jobs")
 }
 
 // ── Réunions ────────────────────────────────────────────────────────

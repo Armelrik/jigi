@@ -1,12 +1,16 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { SUMMARY_PROMPT, SUMMARY_SCHEMA, readSummary, summaryInput, type SummaryDto } from "@/domain/daily-summary";
+import { PLANS } from "@/domain/plans";
 import { canAnswer, localDay, weekday, zonedInstant } from "@/domain/daily";
 import type { ActionDto, DailyDto, DailyRunDto } from "@/lib/types";
 import type { Conversation, Daily, Prisma } from "@/generated/prisma/client";
+import { aiConfig, askJson } from "./ai";
 import { audit } from "./audit";
 import { access, canManageConversation, sendMessage } from "./chat";
-import type { Tx } from "./db";
+import { withTenant, type Tx } from "./db";
 import { ApiError, forbidden, notFound } from "./http";
+import { listPeople } from "./people";
 import type { AppSession } from "./session";
 
 /** Responsable du Daily : créateur du canal, administrateur, ou responsable membre du canal. */
@@ -80,10 +84,11 @@ export async function answer(tx: Tx, s: AppSession, id: string, p: { absent: boo
   await tx.dailyResponse.upsert({ where: who, create: { ...data, tenantId: s.tenantId, runId: run.id, membershipId: s.membershipId }, update: data });
 }
 /** Le responsable relit et corrige le récapitulatif, puis le publie dans le canal. */
-export async function publishRecap(tx: Tx, s: AppSession, id: string, p: { clientId: string; text: string }) {
+export async function publishRecap(tx: Tx, s: AppSession, id: string, p: { clientId: string; text: string; jobId?: string }) {
   const { d, manager } = await open(tx, s, id);
   if (!manager) throw forbidden();
   await sendMessage(tx, s, d.conversationId, { clientId: p.clientId, body: p.text });
+  if (p.jobId) await tx.aiJob.updateMany({ where: { id: p.jobId, sourceId: id, state: "DONE" }, data: { state: "APPROVED" } });
 }
 
 // ── Actions ─────────────────────────────────────────────────────────
@@ -121,4 +126,32 @@ export async function deleteAction(tx: Tx, s: AppSession, id: string) {
   if (!(await open(tx, s, a.dailyId).catch(() => { throw notFound("Action"); })).manager) throw forbidden();
   await tx.action.delete({ where: { id } });
   await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "action.delete", target: id });
+}
+
+// ── Synthèse par IA ─────────────────────────────────────────────────
+
+const PROMPT_VERSION = 2, DAILY_LIMIT = 40;
+/** Proposition à relire : rien n'est publié ni confié sans le responsable. Réservée aux espaces qui l'ont activée. */
+export async function summarize(s: AppSession, id: string, day: string): Promise<SummaryDto> {
+  const c = aiConfig(), { run, jobId, names } = await withTenant(s.tenantId, async (tx) => {
+    const run = await readRun(tx, s, id, day), org = await tx.organization.findUniqueOrThrow({ where: { id: s.tenantId } });
+    if (!run.canManage) throw forbidden();
+    if (!c || !org.aiEnabled || !PLANS[org.plan].ai) throw new ApiError(403, "ai_off", "La synthèse par IA n'est pas activée pour votre espace.");
+    if (!run.responses.some((r) => !r.absent)) throw new ApiError(409, "empty", "Aucune réponse à résumer.");
+    if ((await tx.aiJob.count({ where: { createdAt: { gte: new Date(Date.now() - 86_400_000) } } })) >= DAILY_LIMIT) throw new ApiError(429, "ai_limit", "Limite quotidienne de synthèses atteinte. Le récapitulatif manuel reste disponible.");
+    const job = await tx.aiJob.create({ data: { tenantId: s.tenantId, kind: "daily_summary", sourceId: id, model: c.model, promptVersion: PROMPT_VERSION, requestedBy: s.membershipId } });
+    return { run, jobId: job.id, names: (await listPeople(tx)).map((p) => p.name) };
+  });
+  const save = (data: Prisma.AiJobUpdateInput) => withTenant(s.tenantId, (tx) => tx.aiJob.update({ where: { id: jobId }, data }));
+  try {
+    const r = await askJson({ system: SUMMARY_PROMPT, user: summaryInput(run.questions, run.responses, names), name: "daily", schema: SUMMARY_SCHEMA, maxTokens: 4000 });
+    const out = readSummary(r.json, `Daily du ${new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}`, run.responses.map((x) => x.name), run.missing, run.responses.filter((x) => x.absent).map((x) => x.name));
+    if (!out) throw new Error("Réponse inutilisable");
+    await save({ state: "DONE", tokensIn: r.tokensIn, tokensOut: r.tokensOut });
+    return { jobId, ...out };
+  } catch (e) {
+    console.error(JSON.stringify({ at: "ai", job: jobId, error: (e as Error).message.slice(0, 80) }));
+    await save({ state: "FAILED" });
+    throw new ApiError(503, "ai_failed", "La synthèse n'a pas abouti. Réessayez, ou partez du récapitulatif.");
+  }
 }

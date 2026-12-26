@@ -2,20 +2,23 @@ import { z } from "zod";
 import type { MeDto } from "@/lib/types";
 import { Name } from "@/lib/schemas";
 import { listConversations } from "@/server/chat";
+import { aiConfig } from "@/server/ai";
+import { PLANS } from "@/domain/plans";
 import { db, withTenant, withUser } from "@/server/db";
 import { kudiConfig } from "@/server/env";
 import { authed } from "@/server/http";
 import { storageConfig } from "@/server/storage";
 
 export const GET = authed(async ({ s }): Promise<MeDto> => {
-  const [orgs, convs] = await Promise.all([
+  const [orgs, convs, org] = await Promise.all([
     withUser(s.userId, (tx) => tx.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })),
     withTenant(s.tenantId, (tx) => listConversations(tx, s)),
+    withTenant(s.tenantId, (tx) => tx.organization.findUniqueOrThrow({ where: { id: s.tenantId }, select: { aiEnabled: true } })),
   ]);
   return {
     user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
     org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked }, orgs,
-    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(),
+    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(), aiEnabled: !!aiConfig() && PLANS[s.plan].ai && org.aiEnabled,
   };
 });
 export const PATCH = authed(async ({ s, read }) => {

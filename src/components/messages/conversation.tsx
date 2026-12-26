@@ -11,7 +11,7 @@ import { api, message as errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dayLabel, time } from "@/lib/format";
 import type { ConversationDto, FileDto, MeetingDto, MessageDto, Person } from "@/lib/types";
-import { FileList, UploadList, useUploads } from "./attachments";
+import { FileList, MicButton, UploadList, VoiceRecorder, canRecord, useUploads } from "./attachments";
 import { useMessages } from "./use-messages";
 
 const EMOJI = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
@@ -101,7 +101,10 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
 }
 
 function Composer({ conversationId, filesEnabled, members, mentions, reply, onCancelReply, onSend }: { conversationId: string; filesEnabled: boolean; members: Person[]; mentions: boolean; reply: MessageDto | null; onCancelReply: () => void; onSend: (b: string, files: FileDto[]) => void }) {
-  const uploads = useUploads(conversationId), picker = useRef<HTMLInputElement>(null), [over, setOver] = useState(false), ready = uploads.list.some((u) => u.file);
+  const uploads = useUploads(conversationId), picker = useRef<HTMLInputElement>(null), [over, setOver] = useState(false), ready = uploads.list.some((u) => u.file), [voice, setVoice] = useState<"" | "recording" | "sending">(""), [mic, setMic] = useState(false);
+  useEffect(() => setMic(canRecord()), []);
+  // Le vocal part seul dès que son envoi est terminé ; en cas d'échec, « réessayer » le relance.
+  useEffect(() => { if (voice === "sending" && ready && !uploads.busy) { onSend("", uploads.take()); setVoice(""); } else if (voice === "sending" && !uploads.list.length) setVoice(""); });
   const [v, setV] = useState(""), [at, setAt] = useState<string | null>(null), box = useRef<HTMLTextAreaElement>(null), picked = useRef(new Map<string, string>());
   useEffect(() => { if (reply) box.current?.focus(); }, [reply]);
   useLayoutEffect(() => { const b = box.current; if (b) { b.style.height = "auto"; b.style.height = `${Math.min(b.scrollHeight, 160)}px`; } }, [v]);
@@ -119,12 +122,12 @@ function Composer({ conversationId, filesEnabled, members, mentions, reply, onCa
       {options.length > 0 && <ul className="absolute bottom-full left-0 z-20 mb-2 w-64 rounded-xl border border-line bg-surface p-1 shadow-xl">{options.map((p) => <li key={p.id}><button type="button" className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-surface-muted" onClick={() => pick(p)}><Avatar name={p.name} size={26} />{p.name}</button></li>)}</ul>}
       {reply && <div className="mb-2 flex items-center gap-2 rounded-lg bg-surface-muted px-3 py-1.5 text-xs"><CornerUpLeft className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 truncate">Réponse à <b>{reply.senderName}</b> : {plainText(reply.body) || reply.files[0]?.name}</span><button onClick={onCancelReply} aria-label="Annuler la réponse"><X className="h-4 w-4" /></button></div>}
       <UploadList uploads={uploads} />
-      <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      {voice === "recording" ? <VoiceRecorder onCancel={() => setVoice("")} onDone={(f) => { uploads.add([f]); setVoice("sending"); }} /> : <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
         {filesEnabled && <><input ref={picker} type="file" multiple hidden aria-label="Fichiers à joindre" onChange={(e) => { uploads.add(e.target.files ?? []); e.target.value = ""; }} /><button type="button" className="icon-btn h-[46px] w-11 shrink-0" onClick={() => picker.current?.click()} disabled={uploads.list.length >= FILES_PER_MESSAGE} aria-label="Joindre un fichier" title="Joindre un fichier"><Paperclip className="h-5 w-5" /></button></>}
         <textarea ref={box} rows={1} value={v} maxLength={8000} onChange={(e) => change(e.target.value, e.target.selectionStart)} placeholder="Écrire un message…" aria-label="Écrire un message" className="field max-h-40 resize-none py-3" onPaste={(e) => { if (filesEnabled && e.clipboardData.files.length) { e.preventDefault(); uploads.add(e.clipboardData.files); } }}
           onKeyDown={(e) => { if (e.key === "Escape") setAt(null); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (options[0] && at) pick(options[0]); else send(); } }} />
-        <button className="btn-primary h-[46px] w-14 shrink-0 p-0" disabled={uploads.busy || (!v.trim() && !ready)} aria-label="Envoyer"><SendHorizontal className="h-5 w-5" /></button>
-      </form>
+        {filesEnabled && mic && !v.trim() && !uploads.list.length ? <MicButton onClick={() => setVoice("recording")} /> : <button className="btn-primary h-[46px] w-14 shrink-0 p-0" disabled={uploads.busy || (!v.trim() && !ready)} aria-label="Envoyer"><SendHorizontal className="h-5 w-5" /></button>}
+      </form>}
     </div>
   );
 }

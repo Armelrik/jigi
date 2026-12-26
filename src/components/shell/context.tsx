@@ -42,7 +42,7 @@ function useRealtime(onChange: () => void) {
 
 function Inner({ me: initial, children }: { me: MeDto; children: React.ReactNode }) {
   const { mutate } = useSWRConfig();
-  const { data: me = initial, mutate: refreshMe } = useSWR<MeDto>("/me", get, { fallbackData: initial, revalidateOnMount: false, refreshInterval: 60_000 });
+  const { data: me = initial, mutate: refreshMe } = useSWR<MeDto>("/me", get, { fallbackData: initial, revalidateOnMount: true, refreshInterval: 60_000 });
   const onChange = useCallback(() => { void mutate("/conversations"); void mutate("/meetings"); }, [mutate]);
   const live = useRealtime(onChange);
   const onEvent = useCallback((fn: (id: string) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, []);
