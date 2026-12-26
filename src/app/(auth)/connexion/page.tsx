@@ -13,7 +13,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ k
   const { t } = await i18n();
   const q = await searchParams;
   // Retour interne uniquement.
-  const next = q.kudi === "login" ? "/kudi/demarrer" : q.suite && /^\/(?!\/)[\w\-/]*$/.test(q.suite) ? q.suite : "/";
+  const next = q.kudi === "login" ? "/kudi/demarrer" : q.suite && /^\/(?!\/)[\w\-/]*$|^\/ouvrir\?espace=[0-9a-f-]{36}&vers=[\w\-%]+$/.test(q.suite) ? q.suite : "/";
   if (!q.kudi && (await currentSession())) redirect(next);
   return (<>
     <h1 className="font-display text-2xl font-bold">{t("Connexion")}</h1>

@@ -8,12 +8,13 @@ import { db, withTenant, withUser } from "@/server/db";
 import { kudiConfig } from "@/server/env";
 import { authed } from "@/server/http";
 import { rememberLang } from "@/server/i18n";
+import { mailMissedLater } from "@/server/missed";
 import { expireLater } from "@/server/retention";
 import { remindLater } from "@/server/reminders";
 import { storageConfig } from "@/server/storage";
 
 export const GET = authed(async ({ s }): Promise<MeDto> => {
-  remindLater(s.tenantId); expireLater(s.tenantId);
+  remindLater(s.tenantId); expireLater(s.tenantId); mailMissedLater(s.tenantId);
   const [orgs, convs, org] = await Promise.all([
     withUser(s.userId, (tx) => tx.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })),
     withTenant(s.tenantId, (tx) => listConversations(tx, s)),

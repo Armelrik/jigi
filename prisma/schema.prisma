@@ -252,6 +252,9 @@ model Membership {
   /// Notifications push : tout, ce qui concerne directement la personne, ou rien.
   notify        NotifyLevel @default(DIRECT)
   notifyPreview Boolean     @default(false) @map("notify_preview")
+  /// E-mail pour les mentions et messages privés non lus ; date du dernier envoi.
+  notifyEmail   Boolean     @default(true) @map("notify_email")
+  mailedAt      DateTime?   @map("mailed_at") @db.Timestamptz
   createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
   user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -317,6 +320,7 @@ model ConversationMember {
   conversationId String       @map("conversation_id") @db.Uuid
   membershipId   String       @map("membership_id") @db.Uuid
   lastReadSeq    Int          @default(0) @map("last_read_seq")
+  mailedSeq      Int          @default(0) @map("mailed_seq")
   joinedAt       DateTime     @default(now()) @map("joined_at") @db.Timestamptz
   conversation   Conversation @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: Cascade)
   membership     Membership   @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Cascade)

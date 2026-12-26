@@ -786,4 +786,11 @@ export const EN: Record<string, string> = {
   "Écouter {0}": "Play {0}",
   "Annonces et échanges de toute l'équipe": "Announcements and chat for the whole team",
   "Retirer": "Remove",
+  "{0} vous a écrit": "{0} wrote to you",
+  "{0} vous a mentionné dans #{1}": "{0} mentioned you in #{1}",
+  "{0} messages vous attendent sur Jigi": "{0} messages are waiting for you on Jigi",
+  "Un message vous attend sur Jigi": "A message is waiting for you on Jigi",
+  "Pour ne plus recevoir ces e-mails : Jigi, Paramètres, Notifications.": "To stop receiving these emails: Jigi, Settings, Notifications.",
+  "M'écrire par e-mail quand une mention ou un message privé reste non lu": "Email me when a mention or direct message stays unread",
+  "Au plus un e-mail toutes les 2 heures, sans le texte des messages.": "At most one email every 2 hours, without the message text.",
 };

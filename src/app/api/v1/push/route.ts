@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { db, withTenant } from "@/server/db";
+import { emailEnabled } from "@/server/email";
 import { ApiError, authed, rateLimit } from "@/server/http";
 import { endpointAllowed, pushConfig } from "@/server/push";
 
@@ -7,12 +8,12 @@ const Endpoint = z.string().max(1000);
 const Key = (bytes: number) => z.string().regex(/^[\w-]+={0,2}$/).refine((v) => Buffer.from(v, "base64url").length === bytes, "Clé d'appareil invalide.");
 
 export const GET = authed(({ s }) => withTenant(s.tenantId, async (tx) => {
-  const m = await tx.membership.findUniqueOrThrow({ where: { id: s.membershipId }, select: { notify: true, notifyPreview: true } });
-  return { publicKey: pushConfig()?.publicKey ?? null, notify: m.notify, preview: m.notifyPreview };
+  const m = await tx.membership.findUniqueOrThrow({ where: { id: s.membershipId }, select: { notify: true, notifyPreview: true, notifyEmail: true } });
+  return { publicKey: pushConfig()?.publicKey ?? null, notify: m.notify, preview: m.notifyPreview, email: emailEnabled() ? m.notifyEmail : null };
 }));
 export const PATCH = authed(async ({ s, read }) => {
-  const b = await read(z.object({ notify: z.enum(["ALL", "DIRECT", "NONE"]).optional(), preview: z.boolean().optional() }));
-  await withTenant(s.tenantId, (tx) => tx.membership.update({ where: { id: s.membershipId }, data: { notify: b.notify, notifyPreview: b.preview } }));
+  const b = await read(z.object({ notify: z.enum(["ALL", "DIRECT", "NONE"]).optional(), preview: z.boolean().optional(), email: z.boolean().optional() }));
+  await withTenant(s.tenantId, (tx) => tx.membership.update({ where: { id: s.membershipId }, data: { notify: b.notify, notifyPreview: b.preview, notifyEmail: b.email } }));
 });
 /** Associe cet appareil à la personne connectée. Un appareil n'appartient qu'à la dernière personne connectée dessus. */
 export const POST = authed(async ({ s, read }) => {

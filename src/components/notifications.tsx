@@ -7,7 +7,7 @@ import { api, get, message } from "@/lib/api";
 import { disablePush, enablePush, needsInstall, pushEnabled, pushSupported, testPush } from "@/lib/push";
 import { t } from "@/lib/i18n";
 
-interface Prefs { publicKey: string | null; notify: "ALL" | "DIRECT" | "NONE"; preview: boolean }
+interface Prefs { publicKey: string | null; notify: "ALL" | "DIRECT" | "NONE"; preview: boolean; /** null : ce serveur n'envoie pas d'e-mails. */ email: boolean | null }
 export function NotificationSettings({ className, heading }: { className: string; heading: string }) {
   const { me } = useApp(), { data, mutate } = useSWR<Prefs>("/push", get);
   const [on, setOn] = useState<boolean | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [msg, setMsg] = useState("");
@@ -25,6 +25,7 @@ export function NotificationSettings({ className, heading }: { className: string
               : <button className="btn-primary" disabled={busy} onClick={() => run(async () => { await enablePush(me.user.id, data.publicKey!); setOn(true); return t("Activées sur cet appareil."); })}>{t("Activer sur cet appareil")}</button>}</div>}
       {data.publicKey && <><Field label={t("Me prévenir pour")} hint={t("« Ne pas déranger » coupe toutes les notifications. Ce choix vaut pour l'espace actif.")}><select className="field" value={data.notify} disabled={busy} onChange={(e) => void save({ notify: e.target.value as Prefs["notify"] })}><option value="DIRECT">{t("Discussions privées, mentions, appels et réunions")}</option><option value="ALL">{t("Tous les messages")}</option><option value="NONE">{t("Rien")}</option></select></Field>
         <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-500" checked={data.preview} disabled={busy} onChange={(e) => void save({ preview: e.target.checked })} /><span>{t("Afficher le texte des messages et le titre des réunions")}<span className="block text-xs text-ink-muted">{t("Ils seront lisibles sur l'écran verrouillé.")}</span></span></label></>}
+      {data.email !== null && <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-500" checked={data.email} disabled={busy} onChange={(e) => void save({ email: e.target.checked })} /><span>{t("M'écrire par e-mail quand une mention ou un message privé reste non lu")}<span className="block text-xs text-ink-muted">{t("Au plus un e-mail toutes les 2 heures, sans le texte des messages.")}</span></span></label>}
       <ErrorNote>{error}</ErrorNote><p role="status" className="text-sm text-accent-600 empty:hidden dark:text-accent-400">{msg}</p>
     </section>
   );

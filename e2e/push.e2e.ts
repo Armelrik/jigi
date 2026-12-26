@@ -57,7 +57,7 @@ test("appareil : adresse interne refusée, abonnement expiré retiré, compte ch
 });
 test("ouverture d'une notification : bon espace, jamais ailleurs", async () => {
   const x = await owner("Paul Autre", "Autre"), foreign = (await x.ok("GET", "/me")).org.id, to = `/messages/${general}`, loc = async (c: Client, q: string) => (await c.raw(`/ouvrir?${q}`)).headers.get("location");
-  assert.equal(await loc(a, `espace=${tenant}&vers=${encodeURIComponent(to)}`), to); assert.equal(await loc(a, `espace=${foreign}&vers=/reunions`), "/"); assert.equal(await loc(a, `espace=${tenant}&vers=//pirate.test`), "/"); assert.equal(await loc(new Client(), `espace=${tenant}&vers=${to}`), `/connexion?suite=${to}`);
+  assert.equal(await loc(a, `espace=${tenant}&vers=${encodeURIComponent(to)}`), to); assert.equal(await loc(a, `espace=${foreign}&vers=/reunions`), "/"); assert.equal(await loc(a, `espace=${tenant}&vers=//pirate.test`), "/"); assert.equal(await loc(new Client(), `espace=${tenant}&vers=${to}`), `/connexion?suite=${encodeURIComponent(`/ouvrir?espace=${tenant}&vers=${encodeURIComponent(to)}`)}`);
 });
 test("navigateur : activation, affichage et clic", async () => {
   const d = new Device(); devices.set(d.id, d); const ctx = await browser.newContext({ locale: "fr-FR", permissions: ["notifications"] });
