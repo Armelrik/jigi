@@ -48,6 +48,7 @@ export const currentSession = cache(async (): Promise<AppSession | null> => {
   if (!p) return null;
   const row = await db().session.findUnique({ where: { tokenHash: sha256(p.token) }, include: { user: true } });
   if (!row || row.revokedAt || row.expiresAt < new Date() || row.client !== p.client) return null;
+  if (Date.now() - row.lastSeenAt.getTime() > 10 * 60_000) await db().session.update({ where: { id: row.id }, data: { lastSeenAt: new Date() } });
   let tenantId = row.activeTenantId;
   const mine = await withUser(row.userId, (tx) => tx.membership.findMany({ where: { userId: row.userId, status: "ACTIVE" }, orderBy: { createdAt: "asc" }, select: { tenantId: true } }));
   if (!mine.some((m) => m.tenantId === tenantId)) tenantId = mine[0]?.tenantId ?? null;

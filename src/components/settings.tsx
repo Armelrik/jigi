@@ -2,6 +2,7 @@
 import { useState } from "react";
 import useSWR from "swr";
 import { NotificationSettings } from "@/components/notifications";
+import { SecuritySettings } from "@/components/security";
 import { ErrorNote, Field } from "@/components/ui";
 import { useApp } from "@/components/shell/context";
 import { fileSize } from "@/domain/files";
@@ -29,6 +30,7 @@ export function SettingsScreen() {
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4 md:p-8"><h1 className="font-display text-2xl font-bold">Paramètres</h1>
       <section className={section}><h2 className={h}>Mon profil</h2><Form onSave={async (f) => { await api("/me", "PATCH", f); refreshMe(); }}><div className="grid gap-4 sm:grid-cols-2"><Field label="Nom affiché"><input className="field" name="name" defaultValue={me.user.name} required /></Field><Field label="Fonction"><input className="field" name="title" defaultValue={me.title ?? ""} maxLength={80} /></Field></div></Form></section>
+      <SecuritySettings className={section} heading={h} />
       <NotificationSettings className={section} heading={h} />
       {org && <section className={section}><h2 className={h}>Offre et utilisation</h2><p className="text-sm text-ink-muted">Offre <b className="text-ink">{org.plan}</b> · {org.room} participants par réunion · {org.maxDuration >= 60 ? `${Math.floor(org.maxDuration / 60)} h` : `${org.maxDuration} min`} au plus{me.org.kudi && " · gérée depuis Kudi"}</p><Meter label="Membres" used={org.members.used} limit={org.members.limit} />{org.minutes && <Meter label="Minutes-participants ce mois-ci" used={org.minutes.used} limit={org.minutes.limit} warn={org.minutes.level !== "ok"} />}{org.storage && me.filesEnabled && <Meter label="Fichiers joints" used={org.storage.used} limit={org.storage.limit} warn={org.storage.level !== "ok"} format={fileSize} />}{org.minutes?.level === "reached" && <p className="rounded-lg bg-amber-500/15 px-3 py-2 text-sm">Quota atteint : les réunions en cours continuent, mais aucune nouvelle ne peut démarrer avant le mois prochain ou un changement d&apos;offre.</p>}</section>}
       {org && can(me.role, "org.manage") && <section className={section}><h2 className={h}>Espace</h2><Form onSave={async (f) => { await api("/organization", "PATCH", f); await mutate(); refreshMe(); }}><div className="grid gap-4 sm:grid-cols-2"><Field label="Nom de l'entreprise"><input className="field" name="name" defaultValue={org.name} required /></Field><Field label="Fuseau horaire" hint="Utilisé dans les e-mails d'invitation."><select className="field" name="timezone" defaultValue={org.timezone}>{[...new Set([org.timezone, ...zones])].map((z) => <option key={z}>{z}</option>)}</select></Field></div></Form></section>}

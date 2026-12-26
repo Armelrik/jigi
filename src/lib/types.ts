@@ -17,6 +17,7 @@ export interface DailyRunDto {
   id: string; channel: string; conversationId: string; day: string; isToday: boolean; planned: boolean; dueAt: string; canManage: boolean; canAnswer: boolean; questions: string[]; mine: { absent: boolean; answers: string[] } | null;
   responses: { memberId: string; name: string; absent: boolean; answers: string[]; at: string }[]; missing: string[]; members: { id: string; name: string }[]; history: string[]; actions: ActionDto[];
 }
+export interface SecurityDto { hasPassword: boolean; mfa: boolean; mfaAvailable: boolean; recoveryLeft: number; sessions: { id: string; current: boolean; mobile: boolean; agent: string | null; createdAt: string; lastSeenAt: string }[] }
 export interface MessageDto {
   id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL"; body: string;
   createdAt: string; edited: boolean; deleted: boolean; replyTo: { id: string; name: string; excerpt: string } | null;

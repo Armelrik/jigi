@@ -10,14 +10,14 @@ export async function restoreToken() { token = await SecureStore.getItemAsync(KE
 /** Jeton conservé dans le trousseau chiffré du téléphone. */
 export async function storeToken(t: string | null) { token = t; if (t) await SecureStore.setItemAsync(KEY, t); else await SecureStore.deleteItemAsync(KEY); }
 
-export class RequestError extends Error { constructor(public status: number, message: string) { super(message); } }
+export class RequestError extends Error { constructor(public status: number, message: string, public code = "error") { super(message); } }
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20_000);
   try {
     const r = await fetch(`${API_URL}/api/v1${path}`, { method, signal: ctl.signal, headers: { accept: "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
-    const data = (await r.json().catch(() => null)) as { message?: string } | null;
+    const data = (await r.json().catch(() => null)) as { message?: string; code?: string } | null;
     if (r.status === 401 && token) onExpired();
-    if (!r.ok) throw new RequestError(r.status, data?.message ?? "Une erreur est survenue. Réessayez.");
+    if (!r.ok) throw new RequestError(r.status, data?.message ?? "Une erreur est survenue. Réessayez.", data?.code);
     return data as T;
   } catch (e) {
     if (e instanceof RequestError) throw e;

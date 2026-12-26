@@ -25,19 +25,19 @@ export function passwordError(pw: string): string | null {
   return null;
 }
 
-/** Message chiffré et authentifié (AES-256-GCM) échangé avec Kudi : iv.texte.sceau */
-const key = (secret: string) => Buffer.from(hkdfSync("sha256", secret, "jigi-kudi", "launch-v1", 32));
-export function seal(payload: unknown, secret: string): string {
+/** Message chiffré et authentifié (AES-256-GCM) : iv.texte.sceau. `use` sépare les clés par usage ; par défaut, l'échange avec Kudi. */
+const key = (secret: string, use: string) => Buffer.from(hkdfSync("sha256", secret, use === "launch-v1" ? "jigi-kudi" : "jigi", use, 32));
+export function seal(payload: unknown, secret: string, use = "launch-v1"): string {
   const iv = randomBytes(12);
-  const c = createCipheriv("aes-256-gcm", key(secret), iv);
+  const c = createCipheriv("aes-256-gcm", key(secret, use), iv);
   const body = Buffer.concat([c.update(JSON.stringify(payload), "utf8"), c.final()]);
   return [iv, body, c.getAuthTag()].map((b) => b.toString("base64url")).join(".");
 }
-export function unseal(token: string, secret: string): unknown {
+export function unseal(token: string, secret: string, use = "launch-v1"): unknown {
   const [iv, body, tag] = token.split(".").map((p) => Buffer.from(p, "base64url"));
   if (!iv || !body || !tag || iv.length !== 12 || tag.length !== 16) return null;
   try {
-    const d = createDecipheriv("aes-256-gcm", key(secret), iv);
+    const d = createDecipheriv("aes-256-gcm", key(secret, use), iv);
     d.setAuthTag(tag);
     return JSON.parse(Buffer.concat([d.update(body), d.final()]).toString("utf8"));
   } catch { return null; }

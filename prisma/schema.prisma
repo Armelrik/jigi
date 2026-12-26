@@ -111,6 +111,11 @@ model User {
   displayName     String    @map("display_name")
   passwordHash    String?   @map("password_hash")
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
+  /// Secret TOTP chiffré ; actif seulement si totpEnabledAt est renseigné.
+  totpSecret      String?   @map("totp_secret")
+  totpEnabledAt   DateTime? @map("totp_enabled_at") @db.Timestamptz
+  totpLastStep    Int       @default(0) @map("totp_last_step")
+  recoveryCodes   String[]  @default([]) @map("recovery_codes")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   identities  ExternalIdentity[]
