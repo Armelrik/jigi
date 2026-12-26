@@ -14,6 +14,7 @@ import { emailEnabled, sendEmail } from "./email";
 import { meetingUrl } from "./env";
 import { ApiError, forbidden, notFound } from "./http";
 import { closeRoom, joinToken, kick, mediaEnabled, openRoom } from "./media";
+import { pushMeeting } from "./push";
 import { memberChannel, publish } from "./realtime";
 import type { AppSession } from "./session";
 
@@ -76,6 +77,7 @@ export async function createMeeting(s: AppSession, p: MeetingInput) {
     if (p.kind === "CALL") await sendMessage(tx, s, p.conversationId!, { clientId: randomUUID(), body: p.audioOnly ? "Appel audio" : "Appel vidéo", meetingId: id });
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "meeting.create", target: id, detail: { kind: p.kind } });
     publish(valid.map((v) => memberChannel(s.tenantId, v.id)), { tenantId: s.tenantId, type: "meeting.state_changed", entityId: id });
+    if (p.kind !== "CALL") pushMeeting(s.tenantId, id, "invite"); // un appel prévient par son message
     const row = await tx.meeting.findUniqueOrThrow({ where: { id }, include });
     return { dto: (await toDto(tx, s, [row]))[0]!, mails: p.kind === "SCHEDULED" ? [...row.invites.map((i) => i.membership.user.email), ...(p.guestEmails ?? [])] : [] };
   });
@@ -108,6 +110,7 @@ export async function updateMeeting(s: AppSession, id: string, p: { title?: stri
     if (p.startAt && !p.cancel) await tx.meetingInvite.updateMany({ where: { meetingId: id }, data: { response: "PENDING" } });
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: p.cancel ? "meeting.cancel" : "meeting.update", target: id });
     publish(m.invites.map((i) => memberChannel(s.tenantId, i.membershipId)), { tenantId: s.tenantId, type: "meeting.state_changed", entityId: id });
+    pushMeeting(s.tenantId, id, p.cancel ? "cancel" : "update");
     return { d: (await toDto(tx, s, [row]))[0]!, mails: row.invites.map((i) => i.membership.user.email) };
   });
   await Promise.all(dto.mails.map((to) => mailMeeting(to, dto.d, s, p.cancel ? "Annulation" : "Modification")));

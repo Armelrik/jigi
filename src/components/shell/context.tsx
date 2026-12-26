@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import useSWR, { SWRConfig, useSWRConfig } from "swr";
 import { api, get } from "@/lib/api";
+import { syncPush } from "@/lib/push";
 import type { ConversationDto, MeDto, MeetingDto, Person } from "@/lib/types";
 
 interface Ctx { me: MeDto; live: boolean; onEvent: (fn: (id: string) => void) => () => void; refreshMe: () => void }
@@ -45,7 +46,7 @@ function Inner({ me: initial, children }: { me: MeDto; children: React.ReactNode
   const onChange = useCallback(() => { void mutate("/conversations"); void mutate("/meetings"); }, [mutate]);
   const live = useRealtime(onChange);
   const onEvent = useCallback((fn: (id: string) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, []);
-  useEffect(() => { if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") void navigator.serviceWorker.register("/sw.js").catch(() => {}); }, []);
+  useEffect(() => { if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") void navigator.serviceWorker.register("/sw.js").then(() => syncPush(initial.user.id)).catch(() => {}); }, [initial.user.id]);
   const value = useMemo(() => ({ me, live, onEvent, refreshMe: () => void refreshMe() }), [me, live, onEvent, refreshMe]);
   return <C.Provider value={value}>{children}</C.Provider>;
 }

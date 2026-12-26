@@ -8,6 +8,7 @@ import { Avatar, Badge, PRESENCE } from "@/components/ui";
 import { ROLE_LABEL } from "@/domain/roles";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { disablePush } from "@/lib/push";
 import { range, time } from "@/lib/format";
 import type { MeDto, MeetingDto, Person } from "@/lib/types";
 import { AppProvider, useApp, useConversations, useMeetings } from "./context";
@@ -134,7 +135,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
               <p className="truncate px-3 pb-2 pt-1 text-xs text-ink-muted">{me.user.email}</p>
               {([["AUTO", "online"], ["BUSY", "busy"], ["DND", "dnd"]] as const).map(([value, k]) => <button key={value} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-surface-muted" onClick={async () => { await api("/me", "PATCH", { presence: value }); refreshMe(); setOpen(false); }}><span className={cn("h-2.5 w-2.5 rounded-full", PRESENCE[k].color)} /><span className="flex-1 text-left">{PRESENCE[k].label}</span>{me.presence === value && <Check className="h-4 w-4 text-link" />}</button>)}
               <div className="my-1 border-t border-line" />
-              <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-red-700 hover:bg-red-500/10 dark:text-red-300" onClick={async () => { await api("/auth/logout", "POST"); try { Object.keys(localStorage).filter((k) => k.startsWith("jigi-outbox:")).forEach((k) => localStorage.removeItem(k)); } catch { /* stockage refusé */ } location.assign("/connexion"); }}><LogOut className="h-4 w-4" />Se déconnecter</button>
+              <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-red-700 hover:bg-red-500/10 dark:text-red-300" onClick={async () => { await disablePush(true).catch(() => {}); await api("/auth/logout", "POST"); try { Object.keys(localStorage).filter((k) => k.startsWith("jigi-outbox:")).forEach((k) => localStorage.removeItem(k)); } catch { /* stockage refusé */ } location.assign("/connexion"); }}><LogOut className="h-4 w-4" />Se déconnecter</button>
             </div>
           )}
         </div>

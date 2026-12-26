@@ -5,6 +5,7 @@ import type { ConversationDto, MessageDto, MessagePage } from "@/lib/types";
 import type { Conversation, Prisma } from "@/generated/prisma/client";
 import type { Tx } from "./db";
 import { ApiError, forbidden, notFound } from "./http";
+import { pushMessage } from "./push";
 import { memberChannel, publish } from "./realtime";
 import type { AppSession } from "./session";
 
@@ -93,6 +94,7 @@ export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { client
   else await tx.conversationMember.create({ data: { tenantId: s.tenantId, conversationId: id, membershipId: s.membershipId, lastReadSeq: c.lastSeq } });
   await saveMentions(tx, s, id, row.id, p.body);
   await notify(tx, s, id, c.rev);
+  pushMessage(s.tenantId, row.id);
   return (await toDto(tx, [await tx.message.findUniqueOrThrow({ where: { id: row.id }, include })]))[0]!;
 }
 

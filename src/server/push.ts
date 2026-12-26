@@ -1,0 +1,74 @@
+import "server-only";
+import { after } from "next/server";
+import { generateRequestDetails } from "web-push";
+import { allowedPushEndpoint, messagePush, wantsPush, type PushPayload } from "@/domain/notify";
+import { db, withTenant } from "./db";
+import { appUrl } from "./env";
+
+/** Notifications push des navigateurs (norme Web Push, chiffrées jusqu'à l'appareil). Sans clés VAPID, rien n'est proposé ni envoyé. */
+export function pushConfig() {
+  const publicKey = process.env.VAPID_PUBLIC_KEY, privateKey = process.env.VAPID_PRIVATE_KEY;
+  return publicKey && privateKey ? { publicKey, privateKey, subject: appUrl().startsWith("https:") ? appUrl() : "https://jigi.invalid" } : null;
+}
+export const endpointAllowed = (endpoint: string) => allowedPushEndpoint(endpoint, process.env.PUSH_TEST_ORIGIN || undefined);
+
+const DAY = 86_400_000;
+interface Send { userId: string; payload: PushPayload; ttl: number; urgent: boolean }
+
+export async function sendPush(sends: Send[], only?: { endpoint: string }): Promise<number> {
+  const c = pushConfig();
+  if (!c || !sends.length) return 0;
+  // Un appareil qui n'a pas ouvert Jigi depuis 30 jours ne reçoit plus rien.
+  const subs = await db().pushSubscription.findMany({ where: { userId: { in: sends.map((s) => s.userId) }, seenAt: { gte: new Date(Date.now() - 30 * DAY) }, ...only } });
+  const jobs = subs.flatMap((sub) => sends.filter((s) => s.userId === sub.userId).map((s) => ({ sub, s })));
+  let delivered = 0;
+  const gone: string[] = [];
+  for (let i = 0; i < jobs.length; i += 50) await Promise.all(jobs.slice(i, i + 50).map(async ({ sub, s }) => {
+    try {
+      if (!endpointAllowed(sub.endpoint)) return;
+      const d = generateRequestDetails({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(s.payload), { vapidDetails: c, TTL: s.ttl, urgency: s.urgent ? "high" : "normal" });
+      const r = await fetch(d.endpoint, { method: "POST", headers: d.headers as Record<string, string>, body: new Uint8Array(d.body), redirect: "error", signal: AbortSignal.timeout(5000) });
+      if (r.ok) delivered++;
+      else if (r.status === 404 || r.status === 410) gone.push(sub.id);
+      else console.error(JSON.stringify({ at: "push", status: r.status }));
+    } catch (e) { console.error(JSON.stringify({ at: "push", error: (e as Error).name, message: (e as Error).message.slice(0, 120) })); }
+  }));
+  if (gone.length) await db().pushSubscription.deleteMany({ where: { id: { in: gone } } });
+  return delivered;
+}
+
+const later = (fn: () => Promise<unknown>) => { if (pushConfig()) after(async () => { try { await fn(); } catch (e) { console.error(JSON.stringify({ at: "push", error: (e as Error).name })); } }); };
+const link = (tenantId: string, to: string) => `/ouvrir?espace=${tenantId}&vers=${encodeURIComponent(to)}`;
+
+/** Après la réponse : tout est relu en base, donc un envoi annulé, supprimé ou déjà lu n'alerte personne. */
+export function pushMessage(tenantId: string, messageId: string) {
+  later(async () => {
+    const sends = await withTenant(tenantId, async (tx): Promise<Send[]> => {
+      const m = await tx.message.findUnique({ where: { id: messageId }, include: { sender: { include: { user: true } }, mentions: true, conversation: true } });
+      if (!m || m.deletedAt) return [];
+      const members = await tx.conversationMember.findMany({ where: { conversationId: m.conversationId, membershipId: { not: m.senderId }, lastReadSeq: { lt: m.seq }, membership: { status: "ACTIVE" } }, include: { membership: true } });
+      const dm = m.conversation.kind === "DM", call = m.kind === "CALL", code = call && m.meetingId ? (await tx.meeting.findUnique({ where: { id: m.meetingId }, select: { code: true } }))?.code : null;
+      return members.flatMap(({ membership: p }) => {
+        const mentioned = m.mentions.some((x) => x.membershipId === p.id);
+        if (!wantsPush({ level: p.notify, presence: p.presence }, { kind: call ? "CALL" : "MESSAGE", dm, mentioned })) return [];
+        return [{ userId: p.userId, ttl: call ? 60 : DAY / 1000, urgent: call || dm || mentioned, payload: { ...messagePush({ sender: m.sender.user.displayName, channel: dm ? null : m.conversation.name, body: m.body, mentioned, call, preview: p.notifyPreview }), url: link(tenantId, code ? `/r/${code}` : `/messages/${m.conversationId}`), tag: m.conversationId } }];
+      });
+    });
+    await sendPush(sends);
+  });
+}
+
+export function pushMeeting(tenantId: string, meetingId: string, what: "invite" | "update" | "cancel") {
+  later(async () => {
+    const sends = await withTenant(tenantId, async (tx): Promise<Send[]> => {
+      const m = await tx.meeting.findUnique({ where: { id: meetingId }, include: { invites: { include: { membership: true } } } });
+      if (!m) return [];
+      const host = await tx.membership.findUnique({ where: { id: m.hostId }, include: { user: true } }), now = m.kind === "INSTANT";
+      const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short", timeZone: m.timezone }).format(m.startAt);
+      const title = `${host?.user.displayName ?? "Jigi"} · ${what === "cancel" ? "réunion annulée" : what === "update" ? "réunion modifiée" : now ? "vous attend en réunion" : "invitation"}`;
+      return m.invites.filter((i) => i.membership.status === "ACTIVE" && wantsPush({ level: i.membership.notify, presence: i.membership.presence }, { kind: "MEETING" }))
+        .map((i) => ({ userId: i.membership.userId, ttl: now ? 300 : DAY / 1000, urgent: now, payload: { title, body: i.membership.notifyPreview ? `${m.title}${now ? "" : ` · ${when}`}` : now ? "Rejoindre la réunion" : when, url: link(tenantId, now ? `/r/${m.code}` : "/reunions"), tag: m.id } }));
+    });
+    await sendPush(sends);
+  });
+}

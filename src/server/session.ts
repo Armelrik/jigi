@@ -35,7 +35,10 @@ async function presented(): Promise<{ token: string; client: "web" | "mobile" } 
 
 export async function closeSession() {
   const p = await presented();
-  if (p) await db().session.updateMany({ where: { tokenHash: sha256(p.token) }, data: { revokedAt: new Date() } });
+  if (p) {
+    await db().session.updateMany({ where: { tokenHash: sha256(p.token) }, data: { revokedAt: new Date() } });
+    await db().pushSubscription.deleteMany({ where: { session: { tokenHash: sha256(p.token) } } });
+  }
   (await cookies()).delete(COOKIE);
 }
 

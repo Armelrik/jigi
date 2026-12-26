@@ -12,4 +12,5 @@ export const POST = open(async ({ read }) => {
   if (!userId) throw new ApiError(410, "expired", "Ce lien a expiré ou a déjà servi.");
   await db().user.update({ where: { id: userId }, data: { passwordHash: await hashPassword(b.password), emailVerifiedAt: new Date() } });
   await db().session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+  await db().pushSubscription.deleteMany({ where: { userId } });
 });

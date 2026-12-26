@@ -29,6 +29,12 @@ enum Presence {
   DND
 }
 
+enum NotifyLevel {
+  ALL
+  DIRECT
+  NONE
+}
+
 enum Plan {
   FREE
   TEAM
@@ -99,6 +105,7 @@ model User {
   sessions    Session[]
   memberships Membership[]
   tokens      UserToken[]
+  devices     PushSubscription[]
 
   @@map("users")
 }
@@ -127,8 +134,26 @@ model Session {
   revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  devices        PushSubscription[]
+
   @@index([userId])
   @@map("sessions")
+}
+
+/// Appareil abonné aux notifications push. Appartient à une personne, comme une session.
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  sessionId String   @map("session_id") @db.Uuid
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  seenAt    DateTime @default(now()) @map("seen_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }
 
 /// Liens à usage unique : vérification d'adresse et réinitialisation de mot de passe.
@@ -194,6 +219,9 @@ model Membership {
   kudiSuspendedAt DateTime? @map("kudi_suspended_at") @db.Timestamptz
   /// Réinvité dans Jigi après une suspension Kudi : n'est plus coupé par le rattrapage quotidien.
   kudiDetached Boolean @default(false) @map("kudi_detached")
+  /// Notifications push : tout, ce qui concerne directement la personne, ou rien.
+  notify        NotifyLevel @default(DIRECT)
+  notifyPreview Boolean     @default(false) @map("notify_preview")
   createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
   user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 

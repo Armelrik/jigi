@@ -5,11 +5,12 @@ Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les
 - **Messages** : canaux publics et privés, discussions à deux, mentions, réponses, réactions, recherche. Un message écrit hors connexion part au retour du réseau, sans doublon.
 - **Réunions** : appel immédiat, réunion planifiée, invités externes par lien et sans compte, salle d'attente, partage d'écran, main levée, discussion.
 - **Jigi Lite** : vidéo réduite ou audio seul, avec l'estimation des données consommées.
+- **Notifications** : messages, mentions, appels et réunions, même application fermée. Le texte des messages n'y figure que si la personne le demande.
 - **Espaces isolés** : chaque organisation est cloisonnée dans PostgreSQL (Row Level Security forcée), en plus des contrôles de l'API.
 
 ## Pile technique
 
-Next.js 15, React 19, TypeScript, Tailwind CSS 4, Prisma 7, PostgreSQL 16, LiveKit (WebRTC). Mobile : Expo. Facultatif : Ably (temps réel), Brevo (e-mails).
+Next.js 15, React 19, TypeScript, Tailwind CSS 4, Prisma 7, PostgreSQL 16, LiveKit (WebRTC). Mobile : Expo. Facultatif : Ably (temps réel), Brevo (e-mails), Web Push (notifications).
 
 ```
 src/domain      règles métier pures (offres, rôles, entrée en réunion)
@@ -38,7 +39,7 @@ Le webhook LiveKit doit viser `/api/v1/webhooks/livekit` : il mesure les minutes
 | --- | --- |
 | `pnpm typecheck` | types |
 | `pnpm test` | règles métier et isolation en base |
-| `pnpm e2e` | API et parcours navigateur, avec Jigi et LiveKit démarrés |
+| `pnpm e2e` | API et parcours navigateur, avec Jigi et LiveKit démarrés, et `PUSH_TEST_ORIGIN=http://localhost:3999` dans `.env` (jamais en production) |
 
 Les clés étrangères composées `(tenant_id, …)` sont écrites à la main dans la migration de sécurité. `prisma migrate dev` propose de les supprimer : relisez toujours une nouvelle migration avant de l'appliquer.
 
