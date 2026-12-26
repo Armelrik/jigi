@@ -1,0 +1,20 @@
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import type { MeDto } from "../../src/lib/types";
+import { api, restoreToken, setExpiredHandler, storeToken } from "./api";
+import { clearOutbox } from "./outbox";
+
+interface Session { me: MeDto | null; ready: boolean; offline: boolean; login: (email: string, password: string) => Promise<void>; logout: () => Promise<void>; reload: () => Promise<void> }
+const Ctx = createContext<Session | null>(null);
+export const useSession = () => useContext(Ctx)!;
+
+export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const [me, setMe] = useState<MeDto | null>(null), [ready, setReady] = useState(false), [offline, setOffline] = useState(false);
+  const reload = useCallback(async () => { try { setMe(await api<MeDto>("/me")); setOffline(false); } catch (e) { if ((e as { status?: number }).status !== 401) setOffline(true); } }, []);
+  const forget = useCallback(async () => { await storeToken(null); clearOutbox(); setMe(null); setOffline(false); }, []);
+  useEffect(() => { setExpiredHandler(() => void forget()); void (async () => { if (await restoreToken().catch(() => false)) await reload(); setReady(true); })(); }, [reload, forget]);
+  return <Ctx.Provider value={{
+    me, ready, offline, reload,
+    login: async (email, password) => { const { token } = await api<{ token: string }>("/auth/login", "POST", { email: email.trim(), password, client: "mobile" }); await storeToken(token); await reload(); },
+    logout: async () => { await api("/auth/logout", "POST").catch(() => {}); await forget(); },
+  }}>{children}</Ctx.Provider>;
+}

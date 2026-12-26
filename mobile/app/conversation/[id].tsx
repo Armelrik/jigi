@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
+import { Stack, useLocalSearchParams } from "expo-router";
+import { randomUUID } from "expo-crypto";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { Ionicons } from "@expo/vector-icons";
+import type { MessageDto, MessagePage } from "../../../src/lib/types";
+import { RequestError, api } from "@/api";
+import { openRoom, startMeeting } from "@/call";
+import { dayLabel, plain, time } from "@/format";
+import { outbox, saveOutbox, type Draft } from "@/outbox";
+import { useSession } from "@/session";
+import { Avatar, BRAND, Button, Notice, T, useColors } from "@/ui";
+
+type Row = { key: string; at: string; name: string; own: boolean; body: string; m?: MessageDto; draft?: Draft };
+
+export default function Conversation() {
+  const { id, name, channel } = useLocalSearchParams<{ id: string; name: string; channel?: string }>(), { me } = useSession(), c = useColors(), inset = useSafeAreaInsets(), header = useHeaderHeight();
+  const [items, setItems] = useState<Map<string, MessageDto>>(new Map()), [drafts, setDrafts] = useState<Draft[]>(() => outbox().filter((d) => d.conversationId === id)), [text, setText] = useState(""), [error, setError] = useState(""), [more, setMore] = useState(false);
+  const rev = useRef<number | null>(null), pulling = useRef(false), sending = useRef(false), read = useRef(0);
+  const merge = (list: MessageDto[]) => setItems((old) => { const n = new Map(old); for (const x of list) { const o = n.get(x.id); if (!o || o.rev <= x.rev) n.set(x.id, x); } return n; });
+  const sync = () => setDrafts(outbox().filter((d) => d.conversationId === id));
+
+  const pull = useCallback(async () => {
+    if (pulling.current) return; pulling.current = true;
+    try {
+      for (let again = true; again;) {
+        const first = rev.current === null, p = await api<MessagePage>(`/conversations/${id}/messages${first ? "" : `?after=${rev.current}`}`);
+        merge(p.messages); rev.current = p.rev; if (first) setMore(p.hasMore); again = !first && p.hasMore;
+        const last = Math.max(0, ...p.messages.map((x) => x.seq));
+        if (last > read.current) { read.current = last; void api(`/conversations/${id}/read`, "POST", { seq: last }).catch(() => { read.current = 0; }); }
+      }
+      setError("");
+    } catch (e) { setError((e as Error).message); } finally { pulling.current = false; }
+  }, [id]);
+  const flush = useCallback(async () => {
+    if (sending.current) return; sending.current = true;
+    try {
+      for (let d = outbox().find((x) => x.conversationId === id && !x.error); d; d = outbox().find((x) => x.conversationId === id && !x.error)) {
+        const cur = d;
+        try { const m = await api<MessageDto>(`/conversations/${id}/messages`, "POST", { clientId: cur.clientId, body: cur.body }); merge([m]); saveOutbox(outbox().filter((x) => x.clientId !== cur.clientId)); }
+        catch (e) { const s = e instanceof RequestError ? e.status : 0; if (s === 0 || s === 401 || s === 429 || s >= 500) break; saveOutbox(outbox().map((x) => (x.clientId === cur.clientId ? { ...x, error: (e as Error).message } : x))); }
+      }
+    } finally { sending.current = false; sync(); }
+  }, [id]);
+  useEffect(() => {
+    const tick = () => { if (AppState.currentState === "active") { void pull(); void flush(); } }; tick();
+    const t = setInterval(tick, 3_000), s = AppState.addEventListener("change", tick); return () => { clearInterval(t); s.remove(); };
+  }, [pull, flush]);
+
+  const send = () => { const body = text.trim(); if (!body) return; saveOutbox([...outbox(), { clientId: randomUUID(), conversationId: id, body, at: new Date().toISOString() }]); setText(""); sync(); void flush(); };
+  const sorted = [...items.values()].sort((a, b) => b.seq - a.seq), known = new Set(sorted.map((x) => x.clientId));
+  const rows: Row[] = [
+    ...drafts.filter((d) => !known.has(d.clientId)).reverse().map((d) => ({ key: d.clientId, at: d.at, name: me?.user.name ?? "", own: true, body: d.body, draft: d })),
+    ...sorted.map((m) => ({ key: m.clientId, at: m.createdAt, name: m.senderName, own: m.senderId === me?.membershipId, body: m.body, m })),
+  ];
+  const older = async () => { const min = sorted[sorted.length - 1]?.seq; if (!more || !min) return; setMore(false); try { const p = await api<MessagePage>(`/conversations/${id}/messages?before=${min}`); merge(p.messages); setMore(p.hasMore); } catch { setMore(true); } };
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={header}>
+      <Stack.Screen options={{ title: `${channel ? "# " : ""}${name ?? ""}`, headerRight: () => <View style={{ flexDirection: "row", gap: 20 }}><Pressable accessibilityLabel="Appel audio" hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: true })}><Ionicons name="call-outline" size={23} color={BRAND} /></Pressable><Pressable accessibilityLabel="Appel vidéo" hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: false })}><Ionicons name="videocam-outline" size={25} color={BRAND} /></Pressable></View> }} />
+      {!!error && <Notice>{error}</Notice>}
+      <FlatList inverted data={rows} keyExtractor={(r) => r.key} onEndReached={() => void older()} contentContainerStyle={{ padding: 14, gap: 4 }} keyboardShouldPersistTaps="handled" renderItem={({ item: r, index }) => {
+        const prev = rows[index + 1], newDay = !prev || dayLabel(prev.at) !== dayLabel(r.at), head = newDay || prev.name !== r.name;
+        return (
+          <View>
+            {newDay && <T soft size={12} style={{ textAlign: "center", marginVertical: 12 }}>{dayLabel(r.at)}</T>}
+            <View style={{ flexDirection: "row", gap: 10, marginTop: head ? 10 : 0 }}>
+              <View style={{ width: 36 }}>{head && <Avatar name={r.name} size={36} />}</View>
+              <View style={{ flex: 1, alignItems: "flex-start" }}>
+                {head && <T size={13} bold style={{ marginBottom: 3 }}>{r.name} <T soft size={12}>{time(r.at)}</T></T>}
+                <View style={{ backgroundColor: r.own ? c.tint : c.surface, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, opacity: r.draft ? 0.65 : 1, maxWidth: "96%" }}>
+                  {r.m?.kind === "CALL" ? <View style={{ gap: 8 }}><T>{r.m.call?.live ? "Appel en cours" : "Appel terminé"}</T>{r.m.call?.live && <Button title="Rejoindre" onPress={() => void openRoom(r.m!.call!.code)} />}</View> : <T soft={r.m?.deleted} selectable>{r.m?.deleted ? "Message supprimé" : plain(r.body)}{r.m?.edited && !r.m.deleted ? <T soft size={11}> (modifié)</T> : null}</T>}
+                </View>
+                {!!r.m?.reactions.length && <T size={13} style={{ marginTop: 3 }}>{r.m.reactions.map((x) => `${x.emoji} ${x.by.length}`).join("   ")}</T>}
+                {r.draft && <T size={12} soft onPress={r.draft.error ? () => { saveOutbox(outbox().filter((x) => x.clientId !== r.draft!.clientId)); setText(r.draft!.body); sync(); } : undefined}>{r.draft.error ? `${r.draft.error} Touchez pour corriger.` : "En attente d'envoi"}</T>}
+              </View>
+            </View>
+          </View>
+        );
+      }} />
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, padding: 10, paddingBottom: Math.max(10, inset.bottom), backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.line }}>
+        <TextInput multiline value={text} onChangeText={setText} maxLength={4000} placeholder="Écrire un message" placeholderTextColor={c.soft} accessibilityLabel="Écrire un message" style={{ flex: 1, maxHeight: 120, borderRadius: 12, borderWidth: 1, borderColor: c.line, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: c.ink }} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Envoyer" onPress={send} disabled={!text.trim()} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, opacity: text.trim() ? 1 : 0.5, alignItems: "center", justifyContent: "center" }}><Ionicons name="send" size={20} color="#fff" /></Pressable>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}

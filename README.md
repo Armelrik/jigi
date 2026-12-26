@@ -1,0 +1,63 @@
+# Jigi
+
+Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les réseaux lents. Application web installable (PWA) et application mobile.
+
+- **Messages** : canaux publics et privés, discussions à deux, mentions, réponses, réactions, recherche. Un message écrit hors connexion part au retour du réseau, sans doublon.
+- **Réunions** : appel immédiat, réunion planifiée, invités externes par lien et sans compte, salle d'attente, partage d'écran, main levée, discussion.
+- **Jigi Lite** : vidéo réduite ou audio seul, avec l'estimation des données consommées.
+- **Espaces isolés** : chaque organisation est cloisonnée dans PostgreSQL (Row Level Security forcée), en plus des contrôles de l'API.
+
+## Pile technique
+
+Next.js 15, React 19, TypeScript, Tailwind CSS 4, Prisma 7, PostgreSQL 16, LiveKit (WebRTC). Mobile : Expo. Facultatif : Ably (temps réel), Brevo (e-mails).
+
+```
+src/domain      règles métier pures (offres, rôles, entrée en réunion)
+src/server      base, sessions, messagerie, réunions, LiveKit, connexion Kudi
+src/app/api/v1  API commune au web et au mobile
+src/components  interface
+mobile          application Expo
+prisma          schéma et migrations (la migration « security » porte les règles RLS)
+```
+
+## Développement
+
+Il faut Node 22, pnpm et PostgreSQL 16. Pour les appels, lancez aussi un [serveur LiveKit local](https://docs.livekit.io/home/self-hosting/local/).
+
+```bash
+pnpm install
+psql -U postgres -f scripts/dev-roles.sql   # rôles et base de développement
+cp .env.example .env                        # puis renseignez les valeurs
+pnpm db:deploy
+pnpm dev
+```
+
+Le webhook LiveKit doit viser `/api/v1/webhooks/livekit` : il mesure les minutes consommées. Sans lui, les appels fonctionnent mais les quotas restent à zéro.
+
+| Commande | Rôle |
+| --- | --- |
+| `pnpm typecheck` | types |
+| `pnpm test` | règles métier et isolation en base |
+| `pnpm e2e` | API et parcours navigateur, avec Jigi et LiveKit démarrés |
+
+Les clés étrangères composées `(tenant_id, …)` sont écrites à la main dans la migration de sécurité. `prisma migrate dev` propose de les supprimer : relisez toujours une nouvelle migration avant de l'appliquer.
+
+### Mobile
+
+```bash
+cd mobile && npm install
+EXPO_PUBLIC_API_URL=http://<adresse-locale>:3000 npm start
+```
+
+Les appels s'ouvrent dans le navigateur du téléphone, avec l'identité du membre.
+
+## Mise en ligne
+
+1. Base PostgreSQL avec deux rôles : un propriétaire pour les migrations, `jigi_app` (sans `BYPASSRLS`) pour l'application.
+2. `DATABASE_URL=… pnpm db:deploy` depuis un poste de confiance.
+3. Variables de [`.env.example`](.env.example) sur l'hébergeur, **sauf `DATABASE_URL`** (rôle propriétaire).
+4. Webhook LiveKit vers `https://<domaine>/api/v1/webhooks/livekit`.
+
+## Droits
+
+Code visible publiquement, sans licence d'utilisation : tous droits réservés.

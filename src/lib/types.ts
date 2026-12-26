@@ -1,4 +1,4 @@
-/** Contrat de l'API /api/v1, partagé avec l'application mobile (mobile/src/types.ts en est la copie utile). */
+/** Contrat de l'API /api/v1, importé tel quel par l'application mobile. */
 export type PresenceStatus = "online" | "busy" | "dnd" | "offline";
 export interface Person { id: string; name: string; title: string | null; role: "OWNER" | "ADMIN" | "MANAGER" | "MEMBER"; email: string; presence: PresenceStatus }
 export interface ConversationDto {

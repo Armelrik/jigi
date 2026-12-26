@@ -73,6 +73,13 @@ test("mobile : jeton porteur accepté, refusé en cookie", async () => {
   const r = await new Client().raw("/api/v1/me", { headers: { authorization: `Bearer ${token}` } }); assert.equal(r.status, 200);
   const c = new Client(); c.jar.set("__Host-jigi_session", token); assert.equal((await c.call("GET", "/me")).status, 401);
 });
+test("mobile : l'appel s'ouvre dans le navigateur avec l'identité du membre, une seule fois", async () => {
+  const { token } = await new Client().ok("POST", "/auth/login", { email: m.email, password: PASSWORD, client: "mobile" }), { meeting } = await a.ok("POST", "/meetings", { kind: "INSTANT" }), { meeting: other } = await a.ok("POST", "/meetings", { kind: "INSTANT" });
+  const { url } = await (await new Client().raw(`/api/v1/rooms/${meeting.code}/handoff`, { method: "POST", headers: { authorization: `Bearer ${token}` } })).json(); assert.equal((await new Client().call("POST", `/rooms/${meeting.code}/handoff`)).status, 401);
+  const wrong = new Client(); await wrong.raw(url.replace(meeting.code, other.code)); assert.equal((await wrong.call("GET", "/me")).status, 401);
+  const b = new Client(), r = await b.raw(url); assert.equal(new URL(r.headers.get("location")!).pathname, `/r/${meeting.code}`); assert.equal((await b.ok("GET", `/rooms/${meeting.code}`)).me.memberName, "Moussa Traoré");
+  const again = new Client(); await again.raw(url); assert.equal((await again.call("GET", "/me")).status, 401);
+});
 describe("réunions", () => {
   const hook = async (event: object, secret = process.env.LIVEKIT_API_SECRET!) => { const body = JSON.stringify(event), t = new AccessToken(process.env.LIVEKIT_API_KEY!, secret); t.sha256 = createHash("sha256").update(body).digest("base64"); return (await new Client().raw("/api/v1/webhooks/livekit", { method: "POST", body, headers: { authorization: await t.toJwt(), "content-type": "application/webhook+json" } })).status; };
   test("T02 — invité : attente, admission, exclusion, retour impossible", async () => {

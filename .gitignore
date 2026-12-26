@@ -11,4 +11,5 @@ next-env.d.ts
 e2e/shots/
 mobile/.expo/
 mobile/dist/
-e2e/shots/
+mobile/node_modules/
+mobile/expo-env.d.ts

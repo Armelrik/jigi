@@ -1,0 +1,18 @@
+import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { ActivityIndicator, View } from "react-native";
+import { SessionProvider, useSession } from "@/session";
+import { BRAND, Button, NAVY, T, useColors } from "@/ui";
+
+function Root() {
+  const { me, ready, offline, reload } = useSession(), c = useColors();
+  if (!ready) return <View style={{ flex: 1, justifyContent: "center", backgroundColor: NAVY }}><ActivityIndicator color="#fff" size="large" /></View>;
+  if (!me && offline) return <View style={{ flex: 1, justifyContent: "center", padding: 32, gap: 16, backgroundColor: c.canvas }}><T size={22} bold>Pas de connexion</T><T soft>Votre compte reste enregistré. Réessayez dès que le réseau revient.</T><Button title="Réessayer" onPress={() => void reload()} /></View>;
+  return (
+    <Stack screenOptions={{ headerStyle: { backgroundColor: c.surface }, headerTintColor: BRAND, headerTitleStyle: { color: c.ink }, contentStyle: { backgroundColor: c.canvas }, headerBackButtonDisplayMode: "minimal" }}>
+      <Stack.Protected guard={!!me}><Stack.Screen name="(onglets)" options={{ headerShown: false }} /><Stack.Screen name="conversation/[id]" options={{ title: "" }} /></Stack.Protected>
+      <Stack.Protected guard={!me}><Stack.Screen name="connexion" options={{ headerShown: false }} /></Stack.Protected>
+    </Stack>
+  );
+}
+export default function Layout() { return <SessionProvider><StatusBar style="auto" /><Root /></SessionProvider>; }
