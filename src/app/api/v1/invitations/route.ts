@@ -4,9 +4,10 @@ import { memberLimit } from "@/domain/plans";
 import { Email } from "@/lib/schemas";
 import { audit } from "@/server/audit";
 import { newToken, sha256 } from "@/server/crypto";
-import { withTenant } from "@/server/db";
+import { db, withTenant } from "@/server/db";
 import { emailEnabled, sendEmail } from "@/server/email";
 import { appUrl } from "@/server/env";
+import { translator } from "@/server/i18n";
 import { ApiError, authed, forbidden, rateLimit } from "@/server/http";
 
 export const GET = authed(async ({ s }) => {
@@ -31,6 +32,8 @@ export const POST = authed(async ({ s, read }) => {
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "member.invite", detail: { role: b.role } });
   });
   const url = `${appUrl()}/invitation/${token}`;
-  const sent = await sendEmail({ to: b.email, subject: `${s.name} vous invite sur Jigi`, intro: `${s.name} vous invite à rejoindre l'espace « ${s.tenantName} » sur Jigi.`, button: "Rejoindre l'espace", url, note: "Invitation valable 7 jours." });
+  // Compte existant : sa langue ; sinon celle de la personne qui invite.
+  const { t } = translator((await db().user.findUnique({ where: { email: b.email }, select: { locale: true } }))?.locale ?? s.locale);
+  const sent = await sendEmail({ to: b.email, subject: t`${s.name} vous invite sur Jigi`, intro: t`${s.name} vous invite à rejoindre l'espace « ${s.tenantName} » sur Jigi.`, button: t("Rejoindre l'espace"), url, note: t("Invitation valable 7 jours.") });
   return { sent, url };
 });

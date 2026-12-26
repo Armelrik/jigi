@@ -7,6 +7,7 @@ import { unseal } from "./crypto";
 import { db, withLookup, withTenant } from "./db";
 import { kudiConfig } from "./env";
 import { addMember, createOrganization } from "./org";
+import { pageLang } from "./i18n";
 import { evictMember } from "./meetings";
 import { openSession } from "./session";
 
@@ -44,7 +45,7 @@ export async function enterFromKudi(p: KudiPass, currentUserId: string | null, a
     const same = await db().user.findUnique({ where: { email: p.user.email } });
     // Même adresse ne veut pas dire même personne : le compte Jigi existant doit d'abord être ouvert.
     if (same && same.id !== currentUserId) return { ok: false, reason: "login" };
-    const user = same ?? (await db().user.create({ data: { email: p.user.email, displayName: p.user.name, emailVerifiedAt: new Date() } }));
+    const user = same ?? (await db().user.create({ data: { email: p.user.email, displayName: p.user.name, locale: await pageLang(), emailVerifiedAt: new Date() } }));
     await db().externalIdentity.create({ data: { userId: user.id, issuer: "kudi", subject: p.user.id } });
     userId = user.id;
   }

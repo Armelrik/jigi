@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "./db";
 import { appUrl } from "./env";
+import { pageLang, translator } from "./i18n";
 import { currentSession, type AppSession } from "./session";
 
 export class ApiError extends Error {
@@ -40,7 +41,8 @@ function sameOrigin(req: Request) {
 
 async function run<S>(req: Request, ctx: Ctx, getSession: () => Promise<S>, fn: Handler<S>) {
   const requestId = randomUUID();
-  const fail = (status: number, code: string, message: string) => NextResponse.json({ code, message, requestId }, { status, headers: { "Cache-Control": "no-store" } });
+  const { say } = translator(req.headers.get("x-jigi-langue") ?? (await pageLang()));
+  const fail = (status: number, code: string, message: string) => NextResponse.json({ code, message: say(message), requestId }, { status, headers: { "Cache-Control": "no-store" } });
   try {
     if (!sameOrigin(req)) return fail(403, "bad_origin", "Requête refusée.");
     const s = await getSession();

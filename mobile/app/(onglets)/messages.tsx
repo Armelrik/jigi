@@ -3,12 +3,13 @@ import { useRouter } from "expo-router";
 import type { ConversationDto } from "../../../src/lib/types";
 import { Avatar, BRAND, Notice, T, useColors } from "@/ui";
 import { usePoll } from "@/use-poll";
+import { t } from "@/i18n";
 
 export default function Messages() {
   const c = useColors(), router = useRouter(), q = usePoll<ConversationDto[]>("/conversations", 5_000), list = (q.data ?? []).filter((x) => x.joined);
   return (
     <FlatList data={list} keyExtractor={(x) => x.id} refreshControl={<RefreshControl refreshing={q.busy} onRefresh={q.refresh} />}
-      ListHeaderComponent={q.error ? <Notice>{q.error}</Notice> : undefined} ListEmptyComponent={q.data ? <T soft style={{ padding: 24, textAlign: "center" }}>Aucune conversation. Écrivez à un collègue depuis Contacts.</T> : undefined}
+      ListHeaderComponent={q.error ? <Notice>{q.error}</Notice> : undefined} ListEmptyComponent={q.data ? <T soft style={{ padding: 24, textAlign: "center" }}>{t("Aucune conversation. Écrivez à un collègue depuis Contacts.")}</T> : undefined}
       renderItem={({ item: x }) => (
         <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/conversation/[id]", params: { id: x.id, name: x.name, channel: x.kind === "CHANNEL" ? "1" : "" } })} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14, backgroundColor: c.surface, borderBottomWidth: 1, borderBottomColor: c.line }}>
           {x.kind === "DM" ? <Avatar name={x.name} /> : <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}><Text style={{ color: c.link, fontSize: 20, fontWeight: "700" }}>#</Text></View>}

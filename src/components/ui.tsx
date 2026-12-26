@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { initials } from "@/domain/text";
 import type { PresenceStatus } from "@/lib/types";
 import { cn } from "@/lib/cn";
+import { t } from "@/lib/i18n";
 
 const HUES = ["#1f56e0", "#0f766e", "#9333ea", "#b45309", "#be185d", "#0369a1", "#4d7c0f", "#b91c1c"];
 const hue = (s: string) => HUES[[...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
@@ -14,7 +15,7 @@ export function Avatar({ name, presence, size = 40 }: { name: string; presence?:
   return (
     <span className="relative inline-grid shrink-0 place-items-center rounded-full font-semibold text-white" style={{ width: size, height: size, background: hue(name), fontSize: size * 0.36 }}>
       <span aria-hidden>{initials(name)}</span>
-      {presence && <span title={PRESENCE[presence].label} className={cn("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-surface", PRESENCE[presence].color)}><span className="sr-only">{PRESENCE[presence].label}</span></span>}
+      {presence && <span title={t(PRESENCE[presence].label)} className={cn("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-surface", PRESENCE[presence].color)}><span className="sr-only">{t(PRESENCE[presence].label)}</span></span>}
     </span>
   );
 }
@@ -25,7 +26,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose(); }} onMouseDown={(e) => { if (e.target === ref.current) onClose(); }} aria-label={title}
       className="m-auto w-[min(94vw,480px)] rounded-2xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-navy-950/60">
       <div className="max-h-[85dvh] overflow-y-auto p-5">
-        <div className="mb-4 flex items-center justify-between"><h2 className="font-display text-lg font-bold">{title}</h2><button type="button" onClick={onClose} className="icon-btn -mr-2" aria-label="Fermer"><X className="h-5 w-5" /></button></div>
+        <div className="mb-4 flex items-center justify-between"><h2 className="font-display text-lg font-bold">{title}</h2><button type="button" onClick={onClose} className="icon-btn -mr-2" aria-label={t("Fermer")}><X className="h-5 w-5" /></button></div>
         {children}
       </div>
     </dialog>

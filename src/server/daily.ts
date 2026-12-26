@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { SUMMARY_PROMPT, SUMMARY_SCHEMA, readSummary, summaryInput, type SummaryDto } from "@/domain/daily-summary";
+import { summaryPrompt, SUMMARY_SCHEMA, readSummary, summaryInput, type SummaryDto } from "@/domain/daily-summary";
 import { PLANS } from "@/domain/plans";
 import { canAnswer, localDay, weekday, zonedInstant } from "@/domain/daily";
 import type { ActionDto, DailyDto, DailyRunDto } from "@/lib/types";
@@ -11,6 +11,7 @@ import { access, canManageConversation, sendMessage } from "./chat";
 import { withTenant, type Tx } from "./db";
 import { attachVoices, fileDto } from "./files";
 import { ApiError, forbidden, notFound } from "./http";
+import { translator } from "./i18n";
 import { listPeople } from "./people";
 import type { AppSession } from "./session";
 
@@ -149,14 +150,15 @@ export async function summarize(s: AppSession, id: string, day: string): Promise
     const job = await tx.aiJob.create({ data: { tenantId: s.tenantId, kind: "daily_summary", sourceId: id, model: c.model, promptVersion: PROMPT_VERSION, requestedBy: s.membershipId } });
     return { run, jobId: job.id, names: (await listPeople(tx)).map((p) => p.name) };
   });
+  const tr = translator(s.locale);
   const save = (data: Prisma.AiJobUpdateInput) => withTenant(s.tenantId, (tx) => tx.aiJob.update({ where: { id: jobId }, data }));
   try {
-    const r = await askJson({ system: SUMMARY_PROMPT, user: summaryInput(run.questions, run.responses, names), name: "daily", schema: SUMMARY_SCHEMA, maxTokens: 4000 });
-    const out = readSummary(r.json, `Daily du ${new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}`, run.responses.map((x) => x.name), run.missing, run.responses.filter((x) => x.absent).map((x) => x.name));
+    const r = await askJson({ system: summaryPrompt(tr.lang), user: summaryInput(run.questions, run.responses, names), name: "daily", schema: SUMMARY_SCHEMA, maxTokens: 4000 });
+    const out = readSummary(r.json, tr.t`Daily du ${new Date(`${day}T12:00:00Z`).toLocaleDateString(tr.locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}`, run.responses.map((x) => x.name), run.missing, run.responses.filter((x) => x.absent).map((x) => x.name), tr.t);
     if (!out) throw new Error("Réponse inutilisable");
     // L'audio n'est ni transcrit ni transmis : le responsable doit savoir ce que la synthèse ignore.
     const spoken = run.responses.filter((x) => x.voices.some(Boolean)).map((x) => x.name);
-    if (spoken.length) out.text += `\n\nRéponses vocales à écouter, non résumées : ${spoken.join(", ")}`;
+    if (spoken.length) out.text += `\n\n${tr.t("Réponses vocales à écouter, non résumées :")} ${spoken.join(", ")}`;
     await save({ state: "DONE", tokensIn: r.tokensIn, tokensOut: r.tokensOut });
     return { jobId, ...out };
   } catch (e) {

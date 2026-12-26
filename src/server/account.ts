@@ -3,6 +3,7 @@ import { newToken, sha256 } from "./crypto";
 import { db } from "./db";
 import { emailEnabled, sendEmail } from "./email";
 import { appUrl } from "./env";
+import { i18n, translator } from "./i18n";
 
 async function issue(userId: string, purpose: "VERIFY" | "RESET", hours: number) {
   const token = newToken();
@@ -17,9 +18,12 @@ export async function consumeToken(token: string, purpose: "VERIFY" | "RESET"): 
 }
 export async function sendVerification(userId: string, email: string) {
   if (!emailEnabled()) return false;
-  return sendEmail({ to: email, subject: "Confirmez votre adresse e-mail", intro: "Bienvenue sur Jigi. Confirmez votre adresse pour pouvoir inviter vos collègues.", button: "Confirmer mon adresse", url: `${appUrl()}/verifier/${await issue(userId, "VERIFY", 48)}`, note: "Lien valable 48 heures." });
+  const { t } = await i18n();
+  return sendEmail({ to: email, subject: t("Confirmez votre adresse e-mail"), intro: t("Bienvenue sur Jigi. Confirmez votre adresse pour pouvoir inviter vos collègues."), button: t("Confirmer mon adresse"), url: `${appUrl()}/verifier/${await issue(userId, "VERIFY", 48)}`, note: t("Lien valable 48 heures.") });
 }
 export async function sendReset(email: string) {
   const u = await db().user.findUnique({ where: { email } });
-  if (u) await sendEmail({ to: email, subject: "Réinitialiser votre mot de passe", intro: "Vous avez demandé un nouveau mot de passe Jigi.", button: "Choisir un mot de passe", url: `${appUrl()}/reinitialiser/${await issue(u.id, "RESET", 1)}`, note: "Lien valable une heure. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message." });
+  if (!u) return;
+  const { t } = translator(u.locale);
+  await sendEmail({ to: email, subject: t("Réinitialiser votre mot de passe"), intro: t("Vous avez demandé un nouveau mot de passe Jigi."), button: t("Choisir un mot de passe"), url: `${appUrl()}/reinitialiser/${await issue(u.id, "RESET", 1)}`, note: t("Lien valable une heure. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.") });
 }

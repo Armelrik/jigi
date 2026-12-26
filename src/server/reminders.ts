@@ -26,14 +26,14 @@ async function due(tenantId: string): Promise<Send[]> {
       if (!(await tx.meeting.updateMany({ where: { id: m.id, remindedAt: null }, data: { remindedAt: now } })).count) continue;
       if (m.startAt.getTime() - m.createdAt.getTime() < 15 * MIN) continue; // l'invitation vient de partir
       const host = await tx.membership.findUnique({ where: { id: m.hostId } }), left = Math.max(1, Math.round((m.startAt.getTime() - now.getTime()) / MIN));
-      for (const p of [...(host ? [host] : []), ...m.invites.map((i) => i.membership)]) if (ok(p)) out.push({ userId: p.userId, ttl: left * 60, urgent: true, payload: { title: `Réunion dans ${left} min`, body: p.notifyPreview ? m.title : "Touchez pour rejoindre", url: link(tenantId, `/r/${m.code}`), tag: `rappel-${m.id}` } });
+      for (const p of [...(host ? [host] : []), ...m.invites.map((i) => i.membership)]) if (ok(p)) out.push({ userId: p.userId, ttl: left * 60, urgent: true, payload: ({ t }) => ({ title: t`Réunion dans ${left} min`, body: p.notifyPreview ? m.title : t("Touchez pour rejoindre"), url: link(tenantId, `/r/${m.code}`), tag: `rappel-${m.id}` }) });
     }
     for (const d of await tx.daily.findMany({ where: { active: true }, include: { conversation: { include: { members: { include: { membership: true } } } } } })) {
       const day = localDay(now, d.timezone), dueAt = zonedInstant(day, d.dueTime, d.timezone), wait = dueAt.getTime() - now.getTime(), date = new Date(`${day}T00:00:00Z`);
       if (!d.days.includes(weekday(day)) || wait <= 0 || wait > 30 * MIN) continue;
       if (!(await tx.daily.updateMany({ where: { id: d.id, OR: [{ remindedOn: null }, { remindedOn: { lt: date } }] }, data: { remindedOn: date } })).count) continue;
       const done = new Set((await tx.dailyResponse.findMany({ where: { run: { dailyId: d.id, day: date } }, select: { membershipId: true } })).map((r) => r.membershipId));
-      for (const { membership: p } of d.conversation.members) if (!done.has(p.id) && ok(p)) out.push({ userId: p.userId, ttl: Math.round(wait / 1000), urgent: false, payload: { title: `Daily · #${d.conversation.name}`, body: `À remplir avant ${new Intl.DateTimeFormat("fr-FR", { timeStyle: "short", timeZone: d.timezone }).format(dueAt)}`, url: link(tenantId, "/daily"), tag: `daily-${d.id}` } });
+      for (const { membership: p } of d.conversation.members) if (!done.has(p.id) && ok(p)) out.push({ userId: p.userId, ttl: Math.round(wait / 1000), urgent: false, payload: ({ t, locale }) => ({ title: `Daily · #${d.conversation.name}`, body: t`À remplir avant ${new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: d.timezone }).format(dueAt)}`, url: link(tenantId, "/daily"), tag: `daily-${d.id}` }) });
     }
     return out;
   });

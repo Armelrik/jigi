@@ -10,7 +10,8 @@ import type { Attendee, Meeting, Prisma } from "@/generated/prisma/client";
 import { audit } from "./audit";
 import { access, refreshCall, sendMessage } from "./chat";
 import { newToken, sha256 } from "./crypto";
-import { withLookup, withTenant, type Tx } from "./db";
+import { db, withLookup, withTenant, type Tx } from "./db";
+import { translator } from "./i18n";
 import { emailEnabled, sendEmail } from "./email";
 import { meetingUrl } from "./env";
 import { ApiError, forbidden, notFound } from "./http";
@@ -90,17 +91,20 @@ export async function createMeeting(s: AppSession, p: MeetingInput) {
     const row = await tx.meeting.findUniqueOrThrow({ where: { id }, include });
     return { dto: (await toDto(tx, s, [row]))[0]!, mails: p.kind === "SCHEDULED" ? [...row.invites.map((i) => i.membership.user.email), ...(p.guestEmails ?? [])] : [], more: all.length - 1 };
   });
-  const sent = await Promise.all([...new Set(mails)].map((to) => mailMeeting(to, dto, s, "Invitation", more ? `\nEt ${more} autre${more > 1 ? "s" : ""} date${more > 1 ? "s" : ""}, dans votre agenda Jigi.` : "")));
+  const sent = await Promise.all([...new Set(mails)].map((to) => mailMeeting(to, dto, s, "Invitation", more)));
   return { meeting: dto, emailsSent: sent.filter(Boolean).length };
 }
 
-function mailMeeting(to: string, m: MeetingDto, s: AppSession, what: "Invitation" | "Modification" | "Annulation", more = "") {
-  const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeStyle: "short", timeZone: s.timezone }).format(new Date(m.startAt));
+/** Chacun reçoit le message dans sa langue ; un invité externe, dans celle de l'organisateur. `more` : autres dates de la série. */
+async function mailMeeting(to: string, m: MeetingDto, s: AppSession, what: "Invitation" | "Modification" | "Annulation", more = 0) {
+  const { t, locale } = translator((await db().user.findUnique({ where: { email: to }, select: { locale: true } }))?.locale ?? s.locale), canceled = what === "Annulation";
+  const when = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone: s.timezone }).format(new Date(m.startAt));
+  const series = !more ? "" : canceled ? t("Les dates suivantes de la série sont annulées aussi.") : more > 1 ? t`Et ${more} autres dates, dans votre agenda Jigi.` : t("Et une autre date, dans votre agenda Jigi.");
   return sendEmail({
-    to, subject: `${what} : ${m.title}`, button: what === "Annulation" ? "Ouvrir Jigi" : "Rejoindre la réunion", url: m.url,
-    intro: `${s.name} (${s.tenantName}) ${what === "Annulation" ? "a annulé la réunion" : "vous invite à la réunion"} « ${m.title} ».\n${when} (${s.timezone}), ${m.durationMin} min.${more}`,
-    note: "Ce lien est personnel : ne le partagez qu'avec les participants.",
-    ics: meetingIcs({ ...m, startAt: new Date(m.startAt), canceled: what === "Annulation" }),
+    to, subject: `${t(what)} : ${m.title}`, button: canceled ? t("Ouvrir Jigi") : t("Rejoindre la réunion"), url: m.url,
+    intro: `${canceled ? t`${s.name} (${s.tenantName}) a annulé la réunion « ${m.title} ».` : t`${s.name} (${s.tenantName}) vous invite à la réunion « ${m.title} ».`}\n${when} (${s.timezone}), ${m.durationMin} min.${series && `\n${series}`}`,
+    note: t("Ce lien est personnel : ne le partagez qu'avec les participants."),
+    ics: meetingIcs({ ...m, startAt: new Date(m.startAt), canceled }),
   });
 }
 
@@ -124,7 +128,7 @@ export async function updateMeeting(s: AppSession, id: string, p: { title?: stri
     pushMeeting(s.tenantId, id, p.cancel ? "cancel" : "update");
     return { more, d: (await toDto(tx, s, [row]))[0]!, mails: row.invites.map((i) => i.membership.user.email) };
   });
-  await Promise.all(dto.mails.map((to) => mailMeeting(to, dto.d, s, p.cancel ? "Annulation" : "Modification", dto.more ? "\nLes dates suivantes de la série sont annulées aussi." : "")));
+  await Promise.all(dto.mails.map((to) => mailMeeting(to, dto.d, s, p.cancel ? "Annulation" : "Modification", dto.more)));
   return dto.d;
 }
 export async function respond(s: AppSession, id: string, response: "ACCEPTED" | "DECLINED" | "TENTATIVE") {

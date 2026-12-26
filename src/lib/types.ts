@@ -39,6 +39,6 @@ export interface RoomInfo {
 }
 export type JoinResult = { state: "waiting" } | { state: "admitted"; url: string; token: string; attendeeId: string };
 export interface MeDto {
-  user: { id: string; name: string; email: string; emailVerified: boolean }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
+  user: { id: string; name: string; email: string; emailVerified: boolean; locale: string }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
   org: { id: string; name: string; plan: string; timezone: string; kudi: boolean }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null; filesEnabled: boolean; aiEnabled: boolean;
 }

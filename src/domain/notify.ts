@@ -9,11 +9,11 @@ export function wantsPush(p: { level: NotifyLevel; presence: "AUTO" | "BUSY" | "
 
 export interface PushPayload { title: string; body: string; url: string; tag: string }
 /** Le texte du message n'apparaît que si la personne l'a demandé : un écran verrouillé est lisible par d'autres. */
-export function messagePush(m: { sender: string; channel: string | null; body: string; mentioned: boolean; call: boolean; preview: boolean }): Pick<PushPayload, "title" | "body"> {
+export function messagePush(m: { sender: string; channel: string | null; body: string; mentioned: boolean; call: boolean; preview: boolean }, t: (s: string) => string = (s) => s): Pick<PushPayload, "title" | "body"> {
   const text = plainText(m.body);
   return {
     title: m.channel ? `${m.sender} · #${m.channel}` : m.sender,
-    body: m.call ? `${text} en cours` : m.preview ? (text.length > 140 ? `${text.slice(0, 139)}…` : text) : m.mentioned ? "Vous a mentionné" : "Nouveau message",
+    body: m.call ? `${t(text)} ${t("en cours")}` : m.preview ? (text.length > 140 ? `${text.slice(0, 139)}…` : text) : m.mentioned ? t("Vous a mentionné") : t("Nouveau message"),
   };
 }
 

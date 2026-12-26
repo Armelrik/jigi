@@ -6,6 +6,7 @@ import type { Role } from "@/domain/roles";
 import type { PlanCode } from "@/domain/plans";
 import { newToken, sha256 } from "./crypto";
 import { db, withTenant, withUser } from "./db";
+import { rememberLang } from "./i18n";
 
 const PROD = process.env.NODE_ENV === "production";
 export const COOKIE = PROD ? "__Host-jigi_session" : "jigi_session";
@@ -14,7 +15,7 @@ const HOUR = 3_600_000;
 const TTL = { web: 12 * HOUR, mobile: 30 * 24 * HOUR };
 
 export interface AppSession {
-  id: string; userId: string; email: string; name: string; emailVerified: boolean;
+  id: string; userId: string; email: string; name: string; emailVerified: boolean; locale: string;
   tenantId: string; tenantName: string; plan: PlanCode; memberLimit: number | null; timezone: string; kudiLinked: boolean;
   membershipId: string; role: Role; title: string | null; presence: "AUTO" | "BUSY" | "DND";
 }
@@ -22,6 +23,7 @@ export interface AppSession {
 export async function openSession(userId: string, tenantId: string | null, client: "web" | "mobile" = "web") {
   const token = newToken();
   await db().session.create({ data: { userId, tokenHash: sha256(token), activeTenantId: tenantId, client, userAgent: (await headers()).get("user-agent")?.slice(0, 200), expiresAt: new Date(Date.now() + TTL[client]) } });
+  if (client === "web") await rememberLang((await db().user.findUniqueOrThrow({ where: { id: userId }, select: { locale: true } })).locale);
   if (client === "web") (await cookies()).set(COOKIE, token, { httpOnly: true, secure: PROD, sameSite: "lax", path: "/", maxAge: TTL.web / 1000 });
   return token;
 }
@@ -62,7 +64,7 @@ export const currentSession = cache(async (): Promise<AppSession | null> => {
   });
   if (tenantId !== row.activeTenantId) await db().session.update({ where: { id: row.id }, data: { activeTenantId: tenantId } });
   return {
-    id: row.id, userId: row.userId, email: row.user.email, name: row.user.displayName, emailVerified: !!row.user.emailVerifiedAt,
+    id: row.id, userId: row.userId, email: row.user.email, name: row.user.displayName, emailVerified: !!row.user.emailVerifiedAt, locale: row.user.locale,
     tenantId, tenantName: org.name, plan: org.plan, memberLimit: org.memberLimit, timezone: org.timezone, kudiLinked: !!org.kudiTenantId,
     membershipId: m.id, role: m.role, title: m.title, presence: m.presence,
   };

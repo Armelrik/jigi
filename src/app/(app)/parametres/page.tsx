@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import { pageTitle } from "@/server/i18n";
 import { SettingsScreen } from "@/components/settings";
-export const metadata: Metadata = { title: "Paramètres" };
+export const generateMetadata = pageTitle("Paramètres");
 export default function Page() { return <SettingsScreen />; }

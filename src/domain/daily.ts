@@ -21,9 +21,9 @@ export function canAnswer(p: { isToday: boolean; dueAt: Date; answered: boolean 
 
 export interface Contribution { name: string; absent: boolean; answers: string[]; voices?: unknown[] }
 /** Récapitulatif fidèle, question par question, à relire avant publication. */
-export function recapText(title: string, questions: string[], list: Contribution[], missing: string[], max = 7500): string {
+export function recapText(title: string, questions: string[], list: Contribution[], missing: string[], t: (s: string) => string = (s) => s, max = 7500): string {
   const here = list.filter((r) => !r.absent), away = list.filter((r) => r.absent).map((r) => r.name);
-  const blocks = questions.map((q, i) => { const lines = here.filter((r) => r.answers[i] || r.voices?.[i]).map((r) => `• ${r.name} : ${[(r.answers[i] ?? "").replace(/\s*\n\s*/g, " / "), r.voices?.[i] ? "(réponse vocale)" : ""].filter(Boolean).join(" ")}`); return lines.length ? `${q}\n${lines.join("\n")}` : ""; }).filter(Boolean);
-  const text = [title, ...blocks, away.length ? `Absents : ${away.join(", ")}` : "", missing.length ? `Sans réponse : ${missing.join(", ")}` : ""].filter(Boolean).join("\n\n");
+  const blocks = questions.map((q, i) => { const lines = here.filter((r) => r.answers[i] || r.voices?.[i]).map((r) => `• ${r.name} : ${[(r.answers[i] ?? "").replace(/\s*\n\s*/g, " / "), r.voices?.[i] ? t("(réponse vocale)") : ""].filter(Boolean).join(" ")}`); return lines.length ? `${q}\n${lines.join("\n")}` : ""; }).filter(Boolean);
+  const text = [title, ...blocks, away.length ? `${t("Absents :")} ${away.join(", ")}` : "", missing.length ? `${t("Sans réponse :")} ${missing.join(", ")}` : ""].filter(Boolean).join("\n\n");
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }

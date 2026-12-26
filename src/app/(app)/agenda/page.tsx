@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import { pageTitle } from "@/server/i18n";
 import { AgendaScreen } from "@/components/agenda";
-export const metadata: Metadata = { title: "Agenda" };
+export const generateMetadata = pageTitle("Agenda");
 export default function Page() { return <AgendaScreen />; }

@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { t } from "@/lib/i18n";
 /** Abonnement de cet appareil aux notifications. Le choix est mémorisé par personne : un autre compte ne l'hérite pas. */
 const FLAG = "jigi-push";
 const flag = (v?: string | null) => { try { if (v === undefined) return localStorage.getItem(FLAG); if (v === null) localStorage.removeItem(FLAG); else localStorage.setItem(FLAG, v); } catch { /* stockage refusé */ } return null; };
@@ -11,7 +12,7 @@ const current = async () => (await navigator.serviceWorker.getRegistration())?.p
 export const pushEnabled = async (userId: string) => pushSupported() && Notification.permission === "granted" && flag() === userId && !!(await current());
 
 export async function enablePush(userId: string, publicKey: string): Promise<PushSubscription> {
-  if ((await Notification.requestPermission()) !== "granted") throw new Error("Votre navigateur bloque les notifications de Jigi. Autorisez-les dans les réglages du site, puis réessayez.");
+  if ((await Notification.requestPermission()) !== "granted") throw new Error(t("Votre navigateur bloque les notifications de Jigi. Autorisez-les dans les réglages du site, puis réessayez."));
   const reg = await navigator.serviceWorker.ready, key = bytes(publicKey);
   let sub = await reg.pushManager.getSubscription();
   const old = sub?.options.applicationServerKey;

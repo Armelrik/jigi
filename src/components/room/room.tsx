@@ -6,6 +6,7 @@ import type { JoinResult, RoomInfo } from "@/lib/types";
 import { Prejoin, type Choice } from "./prejoin";
 import { Stage } from "./stage";
 import { useRoom, type Ending } from "./use-room";
+import { t } from "@/lib/i18n";
 
 const END: Record<Ending, [string, string]> = {
   left: ["Vous avez quitté la réunion", "Vous pouvez y revenir tant qu'elle est ouverte."], removed: ["Vous avez été retiré de la réunion", "L'hôte a mis fin à votre participation."], ended: ["La réunion est terminée", "Merci d'avoir participé."],
@@ -21,29 +22,29 @@ export function RoomScreen({ code, initial }: { code: string; initial: RoomInfo 
     try {
       const j = await api<JoinResult>(`/rooms/${code}`, "POST", { name: c.name || undefined });
       if (j.state === "waiting") setStep("waiting"); else { await r.connect(j.url, j.token, c); setStep("in"); void refresh(); }
-    } catch (e) { setError(e instanceof RequestError ? message(e) : "Connexion au service vidéo impossible. Votre réseau bloque peut-être les appels."); setStep("ready"); }
+    } catch (e) { setError(e instanceof RequestError ? message(e) : t("Connexion au service vidéo impossible. Votre réseau bloque peut-être les appels.")); setStep("ready"); }
     setBusy(false);
   }, [code, r, refresh]);
   const entry = useRef(enter); entry.current = enter;
 
   useEffect(() => {
     if (step !== "waiting" && step !== "in") return;
-    const t = setInterval(async () => {
+    const timer = setInterval(async () => {
       const i = await refresh(); if (!i || step !== "waiting") return;
-      if (i.me.attendee === "ADMITTED") { clearInterval(t); void entry.current(choice.current!); }
+      if (i.me.attendee === "ADMITTED") { clearInterval(timer); void entry.current(choice.current!); }
       else if (i.state === "ENDED" || i.state === "CANCELED") setStep("ended");
-      else if (i.me.attendee === "DENIED") { setError("L'hôte n'a pas accepté votre demande."); setStep("ready"); }
+      else if (i.me.attendee === "DENIED") { setError(t("L'hôte n'a pas accepté votre demande.")); setStep("ready"); }
     }, step === "waiting" ? 2500 : 4000);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   }, [step, refresh]);
 
   if (step === "in") return <Stage r={r} info={info} code={code} refresh={refresh} />;
   if (step === "ready" && info.state !== "ENDED" && info.state !== "CANCELED") return <Prejoin info={info} busy={busy} error={error} onJoin={enter} />;
-  const [title, text] = step === "waiting" ? ["L'hôte va vous faire entrer", `« ${info.title} » · Gardez cette page ouverte.`] : info.state === "CANCELED" ? ["Réunion annulée", "L'organisateur a annulé cette réunion."] : step === "ready" ? END.ended : END[step];
+  const [title, text] = step === "waiting" ? [t("L'hôte va vous faire entrer"), t`« ${info.title} » · Gardez cette page ouverte.`] : info.state === "CANCELED" ? [t("Réunion annulée"), t("L'organisateur a annulé cette réunion.")] : step === "ready" ? END.ended.map((x) => t(x)) : END[step].map((x) => t(x));
   return (
     <main className="grid min-h-dvh place-items-center p-6 text-center"><div className="max-w-sm"><Logo />
       <h1 className="mt-8 font-display text-2xl font-bold" role="status">{title}</h1><p className="mt-2 text-ink-muted">{text}</p>
-      <div className="mt-6 flex justify-center gap-2">{(step === "left" || step === "lost" || step === "duplicate") && info.state !== "ENDED" && <button className="btn-primary" onClick={() => location.reload()}>Revenir</button>}{info.me.memberName && <a className="btn-soft" href="/">Aller à l&apos;accueil</a>}{step === "waiting" && <button className="btn-soft" onClick={() => location.reload()}>Annuler</button>}</div>
+      <div className="mt-6 flex justify-center gap-2">{(step === "left" || step === "lost" || step === "duplicate") && info.state !== "ENDED" && <button className="btn-primary" onClick={() => location.reload()}>{t("Revenir")}</button>}{info.me.memberName && <a className="btn-soft" href="/">{t("Aller à l'accueil")}</a>}{step === "waiting" && <button className="btn-soft" onClick={() => location.reload()}>{t("Annuler")}</button>}</div>
     </div></main>
   );
 }

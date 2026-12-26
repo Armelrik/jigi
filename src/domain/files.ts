@@ -19,8 +19,9 @@ export const isImage = (mime: string) => IMAGE_TYPES.includes(mime);
 export const isAudio = (mime: string) => /^audio\/(webm|mp4|x-m4a|mpeg|ogg|wav|aac)$/.test(mime);
 export const cleanMime = (m: string) => (/^[\w.+-]+\/[\w.+-]+$/.test(m) ? m.toLowerCase() : "application/octet-stream");
 export const disposition = (name: string) => `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
-export function fileSize(n: number): string {
-  if (n < 1024) return `${n} o`;
+export function fileSize(n: number, lang: "fr" | "en" = "fr"): string {
+  const en = lang === "en";
+  if (n < 1024) return `${n} ${en ? "B" : "o"}`;
   const [v, u] = n < 1024 ** 2 ? [n / 1024, "Ko"] : n < 1024 ** 3 ? [n / 1024 ** 2, "Mo"] : [n / 1024 ** 3, "Go"];
-  return `${v.toLocaleString("fr-FR", { maximumFractionDigits: v < 10 ? 1 : 0 })} ${u}`;
+  return `${v.toLocaleString(en ? "en-GB" : "fr-FR", { maximumFractionDigits: v < 10 ? 1 : 0 })} ${en ? u.replace("o", "B") : u}`;
 }

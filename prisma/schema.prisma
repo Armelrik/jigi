@@ -123,6 +123,8 @@ model User {
   totpEnabledAt   DateTime? @map("totp_enabled_at") @db.Timestamptz
   totpLastStep    Int       @default(0) @map("totp_last_step")
   recoveryCodes   String[]  @default([]) @map("recovery_codes")
+  /// fr ou en : écrans, e-mails et notifications.
+  locale          String    @default("fr")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   identities  ExternalIdentity[]

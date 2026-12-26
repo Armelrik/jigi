@@ -6,15 +6,19 @@ import { channelSlug } from "@/domain/text";
 import { audit } from "./audit";
 import { enterTenant, type Tx } from "./db";
 import { ApiError } from "./http";
+import { toLang } from "@/lib/i18n/core";
+import { translator } from "./i18n";
 
+const GENERAL = { fr: "général", en: "general" };
 /** Crée une organisation, son propriétaire et le canal « général », dans la transaction de l'appelant. */
 export async function createOrganization(tx: Tx, p: { name: string; ownerId: string; plan?: PlanCode; kudiTenantId?: string; memberLimit?: number | null }) {
   const id = randomUUID();
   await enterTenant(tx, id);
   const slug = `${channelSlug(p.name) || "espace"}-${id.slice(0, 6)}`;
   await tx.organization.create({ data: { id, name: p.name, slug, plan: p.plan ?? "FREE", kudiTenantId: p.kudiTenantId, memberLimit: p.memberLimit } });
+  const owner = await tx.user.findUniqueOrThrow({ where: { id: p.ownerId }, select: { locale: true } });
   const m = await tx.membership.create({ data: { tenantId: id, userId: p.ownerId, role: "OWNER" } });
-  await tx.conversation.create({ data: { tenantId: id, kind: "CHANNEL", name: "général", topic: "Annonces et échanges de toute l'équipe", createdBy: m.id, members: { create: { membershipId: m.id } } } });
+  await tx.conversation.create({ data: { tenantId: id, kind: "CHANNEL", name: GENERAL[toLang(owner.locale)], topic: translator(owner.locale).t("Annonces et échanges de toute l'équipe"), createdBy: m.id, members: { create: { membershipId: m.id } } } });
   await audit(tx, { tenantId: id, actorId: p.ownerId, action: "organization.create" });
   return { tenantId: id, membershipId: m.id };
 }
@@ -30,7 +34,7 @@ export async function addMember(tx: Tx, tenantId: string, userId: string, role: 
   const m = existing
     ? await tx.membership.update({ where: { id: existing.id }, data: { status: "ACTIVE", role, kudiSuspendedAt: null, kudiDetached: !viaKudi && !!existing.kudiSuspendedAt } })
     : await tx.membership.create({ data: { tenantId, userId, role } });
-  const general = await tx.conversation.findFirst({ where: { kind: "CHANNEL", name: "général" } });
+  const general = await tx.conversation.findFirst({ where: { kind: "CHANNEL", visibility: "PUBLIC", name: { in: Object.values(GENERAL) } }, orderBy: { createdAt: "asc" } });
   if (general) await tx.conversationMember.createMany({ data: [{ tenantId, conversationId: general.id, membershipId: m.id, lastReadSeq: general.lastSeq }], skipDuplicates: true });
   await audit(tx, { tenantId, actorId: userId, action: "member.join", target: m.id, detail: { role } });
   return m;

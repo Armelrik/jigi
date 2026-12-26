@@ -5,7 +5,6 @@ import { randomUUID } from "expo-crypto";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Ionicons } from "@expo/vector-icons";
-import { fileSize } from "../../../src/domain/files";
 import type { FileDto, MessageDto, MessagePage } from "../../../src/lib/types";
 import { RequestError, api } from "@/api";
 import { useAttachments } from "@/attach";
@@ -15,6 +14,7 @@ import { outbox, saveOutbox, type Draft } from "@/outbox";
 import { useSession } from "@/session";
 import { Avatar, BRAND, Button, Notice, T, useColors } from "@/ui";
 import { VoicePlayer, VoiceRecorder } from "@/voice";
+import { size, t } from "@/i18n";
 
 type Row = { key: string; at: string; name: string; own: boolean; body: string; files: FileDto[]; m?: MessageDto; draft?: Draft };
 
@@ -49,7 +49,7 @@ export default function Conversation() {
   }, [id]);
   useEffect(() => {
     const tick = () => { if (AppState.currentState === "active") { void pull(); void flush(); } }; tick();
-    const t = setInterval(tick, 3_000), s = AppState.addEventListener("change", tick); return () => { clearInterval(t); s.remove(); };
+    const timer = setInterval(tick, 3_000), s = AppState.addEventListener("change", tick); return () => { clearInterval(timer); s.remove(); };
   }, [pull, flush]);
 
   const ready = !att.busy && (!!text.trim() || att.list.some((x) => x.file));
@@ -64,7 +64,7 @@ export default function Conversation() {
   const older = async () => { const min = sorted[sorted.length - 1]?.seq; if (!more || !min) return; setMore(false); try { const p = await api<MessagePage>(`/conversations/${id}/messages?before=${min}`); merge(p.messages); setMore(p.hasMore); } catch { setMore(true); } };
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={header}>
-      <Stack.Screen options={{ title: `${channel ? "# " : ""}${name ?? ""}`, headerRight: () => <View style={{ flexDirection: "row", gap: 20 }}><Pressable accessibilityLabel="Appel audio" hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: true })}><Ionicons name="call-outline" size={23} color={BRAND} /></Pressable><Pressable accessibilityLabel="Appel vidéo" hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: false })}><Ionicons name="videocam-outline" size={25} color={BRAND} /></Pressable></View> }} />
+      <Stack.Screen options={{ title: `${channel ? "# " : ""}${name ?? ""}`, headerRight: () => <View style={{ flexDirection: "row", gap: 20 }}><Pressable accessibilityLabel={t("Appel audio")} hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: true })}><Ionicons name="call-outline" size={23} color={BRAND} /></Pressable><Pressable accessibilityLabel={t("Appel vidéo")} hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: false })}><Ionicons name="videocam-outline" size={25} color={BRAND} /></Pressable></View> }} />
       {!!error && <Notice>{error}</Notice>}
       <FlatList inverted data={rows} keyExtractor={(r) => r.key} onEndReached={() => void older()} contentContainerStyle={{ padding: 14, gap: 4 }} keyboardShouldPersistTaps="handled" renderItem={({ item: r, index }) => {
         const prev = rows[index + 1], newDay = !prev || dayLabel(prev.at) !== dayLabel(r.at), head = newDay || prev.name !== r.name;
@@ -76,26 +76,26 @@ export default function Conversation() {
               <View style={{ flex: 1, alignItems: "flex-start" }}>
                 {head && <T size={13} bold style={{ marginBottom: 3 }}>{r.name} <T soft size={12}>{time(r.at)}</T></T>}
                 <View style={{ backgroundColor: r.own ? c.tint : c.surface, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, opacity: r.draft ? 0.65 : 1, maxWidth: "96%" }}>
-                  {!r.body && r.files.length && !r.m?.deleted ? null : r.m?.kind === "CALL" ? <View style={{ gap: 8 }}><T>{r.m.call?.live ? "Appel en cours" : "Appel terminé"}</T>{r.m.call?.live && <Button title="Rejoindre" onPress={() => void openRoom(r.m!.call!.code)} />}</View> : <T soft={r.m?.deleted} selectable>{r.m?.deleted ? "Message supprimé" : plain(r.body)}{r.m?.edited && !r.m.deleted ? <T soft size={11}> (modifié)</T> : null}</T>}
-                  {r.files.map((f) => f.audio ? <VoicePlayer key={f.id} file={f} /> : <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={`Ouvrir ${f.name}`} onPress={() => void api<{ url: string }>(`/files/${f.id}`).then((x) => Linking.openURL(x.url)).catch((e: Error) => setError(e.message))} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}><Ionicons name={f.image ? "image-outline" : "document-outline"} size={20} color={BRAND} /><T>{f.name} ({fileSize(f.size)})</T></Pressable>)}
+                  {!r.body && r.files.length && !r.m?.deleted ? null : r.m?.kind === "CALL" ? <View style={{ gap: 8 }}><T>{r.m.call?.live ? t("Appel en cours") : t("Appel terminé")}</T>{r.m.call?.live && <Button title={t("Rejoindre")} onPress={() => void openRoom(r.m!.call!.code)} />}</View> : <T soft={r.m?.deleted} selectable>{r.m?.deleted ? t("Message supprimé") : plain(r.body)}{r.m?.edited && !r.m.deleted ? <T soft size={11}>{` ${t("(modifié)")}`}</T> : null}</T>}
+                  {r.files.map((f) => f.audio ? <VoicePlayer key={f.id} file={f} /> : <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={t`Ouvrir ${f.name}`} onPress={() => void api<{ url: string }>(`/files/${f.id}`).then((x) => Linking.openURL(x.url)).catch((e: Error) => setError(e.message))} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}><Ionicons name={f.image ? "image-outline" : "document-outline"} size={20} color={BRAND} /><T>{f.name} ({size(f.size)})</T></Pressable>)}
                 </View>
                 {!!r.m?.reactions.length && <T size={13} style={{ marginTop: 3 }}>{r.m.reactions.map((x) => `${x.emoji} ${x.by.length}`).join("   ")}</T>}
-                {r.draft && <T size={12} soft onPress={r.draft.error ? () => { saveOutbox(outbox().filter((x) => x.clientId !== r.draft!.clientId)); setText(r.draft!.body); sync(); } : undefined}>{r.draft.error ? `${r.draft.error} Touchez pour corriger.` : "En attente d'envoi"}</T>}
+                {r.draft && <T size={12} soft onPress={r.draft.error ? () => { saveOutbox(outbox().filter((x) => x.clientId !== r.draft!.clientId)); setText(r.draft!.body); sync(); } : undefined}>{r.draft.error ? `${r.draft.error} ${t("Touchez pour corriger.")}` : t("En attente d'envoi")}</T>}
               </View>
             </View>
           </View>
         );
       }} />
       {att.list.length > 0 && <View style={{ backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.line, paddingHorizontal: 12, paddingTop: 8, gap: 6 }}>{att.list.map((x) => (
-        <View key={x.key} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><Ionicons name="document-outline" size={20} color={BRAND} /><View style={{ flex: 1 }}><T size={14} numberOfLines={1}>{x.name}</T><T soft size={12}>{x.error ?? (x.file ? fileSize(x.file.size) : `Envoi… ${Math.round(x.progress * 100)} %`)}</T></View>
-          {x.error && <Pressable accessibilityRole="button" accessibilityLabel={`Réessayer ${x.name}`} hitSlop={10} onPress={() => att.retry(x)}><Ionicons name="refresh" size={22} color={BRAND} /></Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel={`Retirer ${x.name}`} hitSlop={10} onPress={() => att.remove(x)}><Ionicons name="close" size={22} color={c.soft} /></Pressable></View>))}</View>}
+        <View key={x.key} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><Ionicons name="document-outline" size={20} color={BRAND} /><View style={{ flex: 1 }}><T size={14} numberOfLines={1}>{x.name}</T><T soft size={12}>{x.error ?? (x.file ? size(x.file.size) : t`Envoi… ${Math.round(x.progress * 100)} %`)}</T></View>
+          {x.error && <Pressable accessibilityRole="button" accessibilityLabel={t`Réessayer ${x.name}`} hitSlop={10} onPress={() => att.retry(x)}><Ionicons name="refresh" size={22} color={BRAND} /></Pressable>}
+          <Pressable accessibilityRole="button" accessibilityLabel={t`Retirer ${x.name}`} hitSlop={10} onPress={() => att.remove(x)}><Ionicons name="close" size={22} color={c.soft} /></Pressable></View>))}</View>}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, padding: 10, paddingBottom: Math.max(10, inset.bottom), backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.line }}>
         {voice === "recording" ? <VoiceRecorder onCancel={() => setVoice("")} onDone={(f) => { att.voice(f); setVoice("sending"); }} /> : <>
-        {me?.filesEnabled && <Pressable accessibilityRole="button" accessibilityLabel="Joindre un fichier" onPress={() => void att.pick().catch(() => setError("Impossible d'ouvrir vos fichiers."))} style={{ width: 40, height: 48, alignItems: "center", justifyContent: "center" }}><Ionicons name="attach" size={26} color={c.soft} /></Pressable>}
-        <TextInput multiline value={text} onChangeText={setText} maxLength={4000} placeholder="Écrire un message" placeholderTextColor={c.soft} accessibilityLabel="Écrire un message" style={{ flex: 1, maxHeight: 120, borderRadius: 12, borderWidth: 1, borderColor: c.line, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: c.ink }} />
-        {me?.filesEnabled && !text.trim() && !att.list.length ? <Pressable accessibilityRole="button" accessibilityLabel="Enregistrer un message vocal" onPress={() => setVoice("recording")} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, alignItems: "center", justifyContent: "center" }}><Ionicons name="mic" size={22} color="#fff" /></Pressable> :
-        <Pressable accessibilityRole="button" accessibilityLabel="Envoyer" onPress={send} disabled={!ready} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, opacity: ready ? 1 : 0.5, alignItems: "center", justifyContent: "center" }}><Ionicons name="send" size={20} color="#fff" /></Pressable>}
+        {me?.filesEnabled && <Pressable accessibilityRole="button" accessibilityLabel={t("Joindre un fichier")} onPress={() => void att.pick().catch(() => setError(t("Impossible d'ouvrir vos fichiers.")))} style={{ width: 40, height: 48, alignItems: "center", justifyContent: "center" }}><Ionicons name="attach" size={26} color={c.soft} /></Pressable>}
+        <TextInput multiline value={text} onChangeText={setText} maxLength={4000} placeholder={t("Écrire un message")} placeholderTextColor={c.soft} accessibilityLabel={t("Écrire un message")} style={{ flex: 1, maxHeight: 120, borderRadius: 12, borderWidth: 1, borderColor: c.line, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: c.ink }} />
+        {me?.filesEnabled && !text.trim() && !att.list.length ? <Pressable accessibilityRole="button" accessibilityLabel={t("Enregistrer un message vocal")} onPress={() => setVoice("recording")} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, alignItems: "center", justifyContent: "center" }}><Ionicons name="mic" size={22} color="#fff" /></Pressable> :
+        <Pressable accessibilityRole="button" accessibilityLabel={t("Envoyer")} onPress={send} disabled={!ready} style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: BRAND, opacity: ready ? 1 : 0.5, alignItems: "center", justifyContent: "center" }}><Ionicons name="send" size={20} color="#fff" /></Pressable>}
         </>}
       </View>
     </KeyboardAvoidingView>

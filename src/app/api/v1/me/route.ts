@@ -7,6 +7,7 @@ import { PLANS } from "@/domain/plans";
 import { db, withTenant, withUser } from "@/server/db";
 import { kudiConfig } from "@/server/env";
 import { authed } from "@/server/http";
+import { rememberLang } from "@/server/i18n";
 import { expireLater } from "@/server/retention";
 import { remindLater } from "@/server/reminders";
 import { storageConfig } from "@/server/storage";
@@ -19,13 +20,14 @@ export const GET = authed(async ({ s }): Promise<MeDto> => {
     withTenant(s.tenantId, (tx) => tx.organization.findUniqueOrThrow({ where: { id: s.tenantId }, select: { aiEnabled: true } })),
   ]);
   return {
-    user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
+    user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified, locale: s.locale }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
     org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked }, orgs,
     unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(), aiEnabled: !!aiConfig() && PLANS[s.plan].ai && org.aiEnabled,
   };
 });
 export const PATCH = authed(async ({ s, read }) => {
-  const b = await read(z.object({ name: Name("votre nom").optional(), title: z.string().trim().max(80).optional(), presence: z.enum(["AUTO", "BUSY", "DND"]).optional() }));
-  if (b.name) await db().user.update({ where: { id: s.userId }, data: { displayName: b.name } });
+  const b = await read(z.object({ name: Name("votre nom").optional(), title: z.string().trim().max(80).optional(), presence: z.enum(["AUTO", "BUSY", "DND"]).optional(), locale: z.enum(["fr", "en"]).optional() }));
+  if (b.name || b.locale) await db().user.update({ where: { id: s.userId }, data: { displayName: b.name, locale: b.locale } });
+  if (b.locale) await rememberLang(b.locale);
   await withTenant(s.tenantId, (tx) => tx.membership.update({ where: { id: s.membershipId }, data: { title: b.title, presence: b.presence } }));
 });

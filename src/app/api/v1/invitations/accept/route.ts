@@ -2,6 +2,7 @@ import { z } from "zod";
 import { hashPassword, passwordError, sha256 } from "@/server/crypto";
 import { db, enterTenant, withLookup } from "@/server/db";
 import { ApiError, clientIp, open, rateLimit } from "@/server/http";
+import { pageLang } from "@/server/i18n";
 import { addMember } from "@/server/org";
 import { openSession } from "@/server/session";
 import { Name } from "@/lib/schemas";
@@ -20,8 +21,8 @@ export const POST = open(async ({ s, read }) => {
     if (err) throw new ApiError(422, "invalid", err);
     passwordHash = await hashPassword(b.password!);
   }
-  const userId = await db().$transaction(async (tx) => {
-    const id = user?.id ?? (await tx.user.create({ data: { email: inv.email, displayName: b.name!, passwordHash, emailVerifiedAt: new Date() } })).id;
+  const locale = await pageLang(), userId = await db().$transaction(async (tx) => {
+    const id = user?.id ?? (await tx.user.create({ data: { email: inv.email, displayName: b.name!, passwordHash, locale, emailVerifiedAt: new Date() } })).id;
     await enterTenant(tx, inv.tenantId);
     const { count } = await tx.invitation.updateMany({ where: { id: inv.id, acceptedAt: null }, data: { acceptedAt: new Date() } });
     if (!count) throw new ApiError(410, "expired", "Cette invitation a déjà été utilisée.");
