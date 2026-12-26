@@ -101,15 +101,25 @@ export async function publishRecap(tx: Tx, s: AppSession, id: string, p: { clien
 
 // ── Actions ─────────────────────────────────────────────────────────
 
-const actionInclude = { assignee: { include: { user: { select: { displayName: true } } } }, daily: { include: { conversation: { select: { name: true } } } } } satisfies Prisma.ActionInclude;
-const actionDto = (a: Prisma.ActionGetPayload<{ include: typeof actionInclude }>, s: AppSession, manager: boolean): ActionDto => ({ id: a.id, dailyId: a.dailyId, channel: a.daily.conversation.name ?? "", title: a.title, assigneeId: a.assigneeId, assignee: a.assignee.user.displayName, dueOn: a.dueOn ? iso(a.dueOn) : null, status: a.status, canManage: manager, canUpdate: manager || a.assigneeId === s.membershipId });
+const actionInclude = { assignee: { include: { user: { select: { displayName: true } } } }, daily: { include: { conversation: { select: { name: true } } } }, meeting: { select: { title: true } } } satisfies Prisma.ActionInclude;
+export const meetingActions = async (tx: Tx, s: AppSession, meetingId: string, manager: boolean) => (await tx.action.findMany({ where: { meetingId }, include: actionInclude, orderBy: { createdAt: "asc" } })).map((a) => actionDto(a, s, manager));
+const actionDto = (a: Prisma.ActionGetPayload<{ include: typeof actionInclude }>, s: AppSession, manager: boolean): ActionDto => ({ id: a.id, dailyId: a.dailyId, meetingId: a.meetingId, channel: a.daily ? `#${a.daily.conversation.name ?? ""}` : a.meeting?.title ?? "", title: a.title, assigneeId: a.assigneeId, assignee: a.assignee.user.displayName, dueOn: a.dueOn ? iso(a.dueOn) : null, status: a.status, canManage: manager, canUpdate: manager || a.assigneeId === s.membershipId });
 export async function myActions(tx: Tx, s: AppSession) {
-  const rows = await tx.action.findMany({ where: { assigneeId: s.membershipId, status: { not: "DONE" }, daily: { conversation: { members: { some: { membershipId: s.membershipId } } } } }, include: actionInclude, orderBy: [{ dueOn: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }], take: 50 });
+  const rows = await tx.action.findMany({ where: { assigneeId: s.membershipId, status: { not: "DONE" }, OR: [{ meetingId: { not: null } }, { daily: { conversation: { members: { some: { membershipId: s.membershipId } } } } }] }, include: actionInclude, orderBy: [{ dueOn: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }], take: 50 });
   return rows.map((a) => actionDto(a, s, false));
 }
 export interface ActionInput { title: string; assigneeId: string; dueOn?: string | null }
 async function assignable(tx: Tx, conversationId: string, membershipId: string) {
   if (!(await tx.conversationMember.findFirst({ where: { conversationId, membershipId, membership: { status: "ACTIVE" } } }))) throw new ApiError(422, "assignee", "Choisissez un membre du canal.");
+}
+async function colleague(tx: Tx, id: string) { if (!(await tx.membership.findFirst({ where: { id, status: "ACTIVE" } }))) throw new ApiError(422, "assignee", "Choisissez un membre de l'espace."); }
+/** Actions retenues par l'organisateur en validant le compte rendu. */
+export async function createMeetingActions(tx: Tx, s: AppSession, meetingId: string, list: ActionInput[]) {
+  for (const p of list) {
+    await colleague(tx, p.assigneeId);
+    const a = await tx.action.create({ data: { tenantId: s.tenantId, meetingId, title: p.title, assigneeId: p.assigneeId, dueOn: p.dueOn ? date(p.dueOn) : null, createdBy: s.membershipId } });
+    await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "action.assign", target: a.id, detail: { to: p.assigneeId } });
+  }
 }
 export async function createAction(tx: Tx, s: AppSession, dailyId: string, p: ActionInput) {
   const { d, manager } = await open(tx, s, dailyId);
@@ -119,19 +129,26 @@ export async function createAction(tx: Tx, s: AppSession, dailyId: string, p: Ac
   await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "action.assign", target: a.id, detail: { to: p.assigneeId } });
   return { id: a.id };
 }
+/** Action d'un Daily : son responsable. Action d'une réunion : son organisateur, ou la personne qui l'a confiée. */
+async function actionScope(tx: Tx, s: AppSession, a: { dailyId: string | null; meetingId: string | null; createdBy: string; assigneeId: string }) {
+  if (a.dailyId) { const { d, manager } = await open(tx, s, a.dailyId).catch(() => { throw notFound("Action"); }); return { conversationId: d.conversationId, manager }; }
+  const m = await tx.meeting.findUniqueOrThrow({ where: { id: a.meetingId! } }), manager = m.hostId === s.membershipId || a.createdBy === s.membershipId;
+  if (!manager && a.assigneeId !== s.membershipId) throw notFound("Action");
+  return { conversationId: null, manager };
+}
 export async function updateAction(tx: Tx, s: AppSession, id: string, p: Partial<ActionInput> & { status?: "TODO" | "DOING" | "DONE" }) {
   const a = await tx.action.findUnique({ where: { id } });
   if (!a) throw notFound("Action");
-  const { d, manager } = await open(tx, s, a.dailyId).catch(() => { throw notFound("Action"); });
+  const { conversationId, manager } = await actionScope(tx, s, a);
   // La personne chargée de l'action en change l'état, rien d'autre.
   if (!manager && (a.assigneeId !== s.membershipId || p.title !== undefined || p.assigneeId !== undefined || p.dueOn !== undefined)) throw forbidden();
-  if (p.assigneeId && p.assigneeId !== a.assigneeId) { await assignable(tx, d.conversationId, p.assigneeId); await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "action.assign", target: id, detail: { from: a.assigneeId, to: p.assigneeId } }); }
+  if (p.assigneeId && p.assigneeId !== a.assigneeId) { if (conversationId) await assignable(tx, conversationId, p.assigneeId); else await colleague(tx, p.assigneeId); await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "action.assign", target: id, detail: { from: a.assigneeId, to: p.assigneeId } }); }
   await tx.action.update({ where: { id }, data: { title: p.title, assigneeId: p.assigneeId, dueOn: p.dueOn === undefined ? undefined : p.dueOn ? date(p.dueOn) : null, status: p.status, doneAt: p.status === undefined ? undefined : p.status === "DONE" ? new Date() : null } });
 }
 export async function deleteAction(tx: Tx, s: AppSession, id: string) {
   const a = await tx.action.findUnique({ where: { id } });
   if (!a) throw notFound("Action");
-  if (!(await open(tx, s, a.dailyId).catch(() => { throw notFound("Action"); })).manager) throw forbidden();
+  if (!(await actionScope(tx, s, a)).manager) throw forbidden();
   await tx.action.delete({ where: { id } });
   await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "action.delete", target: id });
 }

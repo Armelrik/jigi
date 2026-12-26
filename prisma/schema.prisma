@@ -231,6 +231,9 @@ model Organization {
   aiEnabled    Boolean  @default(false) @map("ai_enabled")
   /// Messages et fichiers effacés après ce nombre de jours ; null = conservés.
   retentionDays Int?    @map("retention_days")
+  /// Enregistrement des réunions, ouvert par un administrateur, et sa durée de conservation.
+  recordingEnabled Boolean @default(false) @map("recording_enabled")
+  recordingDays Int     @default(30) @map("recording_days")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("organizations")
@@ -489,7 +492,9 @@ model DailyResponse {
 model Action {
   id         String       @id @default(uuid()) @db.Uuid
   tenantId   String       @map("tenant_id") @db.Uuid
-  dailyId    String       @map("daily_id") @db.Uuid
+  /// Un Daily ou une réunion, jamais les deux.
+  dailyId    String?      @map("daily_id") @db.Uuid
+  meetingId  String?      @map("meeting_id") @db.Uuid
   title      String
   assigneeId String       @map("assignee_id") @db.Uuid
   dueOn      DateTime?    @map("due_on") @db.Date
@@ -497,10 +502,12 @@ model Action {
   createdBy  String       @map("created_by") @db.Uuid
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
   doneAt     DateTime?    @map("done_at") @db.Timestamptz
-  daily      Daily        @relation(fields: [tenantId, dailyId], references: [tenantId, id], onDelete: Cascade)
+  daily      Daily?       @relation(fields: [tenantId, dailyId], references: [tenantId, id], onDelete: Cascade)
+  meeting    Meeting?     @relation(fields: [tenantId, meetingId], references: [tenantId, id], onDelete: Cascade)
   assignee   Membership   @relation(fields: [tenantId, assigneeId], references: [tenantId, id], onDelete: Cascade)
 
   @@index([dailyId, status])
+  @@index([meetingId])
   @@index([tenantId, assigneeId, status])
   @@map("actions")
 }
@@ -549,8 +556,13 @@ model Meeting {
   endedAt        DateTime?    @map("ended_at") @db.Timestamptz
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
-  invites   MeetingInvite[]
-  attendees Attendee[]
+  /// Faux : réunion sensible, jamais enregistrée.
+  recordable     Boolean      @default(true)
+
+  invites    MeetingInvite[]
+  attendees  Attendee[]
+  recordings Recording[]
+  actions    Action[]
 
   @@unique([tenantId, id])
   @@index([tenantId, startAt])
@@ -617,4 +629,64 @@ model AuditLog {
 
   @@index([tenantId, createdAt])
   @@map("audit_logs")
+}
+
+enum RecordingState {
+  STARTING
+  RECORDING
+  PROCESSING
+  READY
+  EXPIRED
+  FAILED
+}
+enum TextState {
+  NONE
+  RUNNING
+  DONE
+  FAILED
+}
+enum MinutesState {
+  NONE
+  RUNNING
+  DRAFT
+  APPROVED
+  REJECTED
+  FAILED
+}
+/// Enregistrement d'une réunion : le son toujours, l'image si demandé, puis transcription et compte rendu.
+model Recording {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  meetingId    String         @map("meeting_id") @db.Uuid
+  startedBy    String         @map("started_by") @db.Uuid
+  video        Boolean
+  transcribe   Boolean
+  state        RecordingState @default(STARTING)
+  audioEgress  String?        @map("audio_egress")
+  videoEgress  String?        @map("video_egress")
+  /// Null : fichier attendu ; 0 : aucun fichier.
+  audioSize    BigInt?        @map("audio_size")
+  videoSize    BigInt?        @map("video_size")
+  durationMs   Int?           @map("duration_ms")
+  /// Arrêt automatique : quota de l'offre atteint.
+  stopBy       DateTime?      @map("stop_by") @db.Timestamptz
+  checkedAt    DateTime       @default(now()) @map("checked_at") @db.Timestamptz
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  endedAt      DateTime?      @map("ended_at") @db.Timestamptz
+  textState    TextState      @default(NONE) @map("text_state")
+  nextByte     BigInt         @default(0) @map("next_byte")
+  segments     Json           @default("[]")
+  minutesState MinutesState   @default(NONE) @map("minutes_state")
+  nextLine     Int            @default(0) @map("next_line")
+  minutes      Json?
+  approvedBy   String?        @map("approved_by") @db.Uuid
+  approvedAt   DateTime?      @map("approved_at") @db.Timestamptz
+  attempts     Int            @default(0)
+  leaseUntil   DateTime?      @map("lease_until") @db.Timestamptz
+  meeting      Meeting        @relation(fields: [tenantId, meetingId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([meetingId])
+  @@index([tenantId, createdAt])
+  @@map("recordings")
 }

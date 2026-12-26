@@ -9,23 +9,26 @@ import { kudiConfig } from "@/server/env";
 import { authed } from "@/server/http";
 import { rememberLang } from "@/server/i18n";
 import { mailMissedLater } from "@/server/missed";
+import { recordingReady, resumeLater } from "@/server/recordings";
 import { expireLater } from "@/server/retention";
 import { remindLater } from "@/server/reminders";
 import { storageConfig } from "@/server/storage";
 
 export const GET = authed(async ({ s }): Promise<MeDto> => {
-  remindLater(s.tenantId); expireLater(s.tenantId); mailMissedLater(s.tenantId);
+  remindLater(s.tenantId); expireLater(s.tenantId); mailMissedLater(s.tenantId); resumeLater(s.tenantId);
   const [orgs, convs, org] = await Promise.all([
     withUser(s.userId, (tx) => tx.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })),
     withTenant(s.tenantId, (tx) => listConversations(tx, s)),
-    withTenant(s.tenantId, (tx) => tx.organization.findUniqueOrThrow({ where: { id: s.tenantId }, select: { aiEnabled: true } })),
+    withTenant(s.tenantId, (tx) => tx.organization.findUniqueOrThrow({ where: { id: s.tenantId }, select: { aiEnabled: true, plan: true, recordingEnabled: true } })),
   ]);
   return {
     user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified, locale: s.locale }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
     org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked }, orgs,
-    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(), aiEnabled: !!aiConfig() && PLANS[s.plan].ai && org.aiEnabled,
+    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(), aiEnabled: !!aiConfig() && PLANS[s.plan].ai && org.aiEnabled, recordingEnabled: recordingReady(org),
   };
 });
+/** La reprise d'une transcription se fait après la réponse. */
+export const maxDuration = 300;
 export const PATCH = authed(async ({ s, read }) => {
   const b = await read(z.object({ name: Name("votre nom").optional(), title: z.string().trim().max(80).optional(), presence: z.enum(["AUTO", "BUSY", "DND"]).optional(), locale: z.enum(["fr", "en"]).optional() }));
   if (b.name || b.locale) await db().user.update({ where: { id: s.userId }, data: { displayName: b.name, locale: b.locale } });

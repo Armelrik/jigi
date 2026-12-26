@@ -27,7 +27,7 @@ export default function Home() {
       {!!a.data?.length && <T size={18} bold style={{ marginTop: 10 }}>{t("Mes actions")}</T>}
       {a.data?.map((x) => (
         <View key={x.id} style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: 14, padding: 14, gap: 10 }}>
-          <View><T bold>{x.title}</T><T soft size={13}>#{x.channel}{x.dueOn ? ` · ${t("pour le")} ${new Date(`${x.dueOn}T12:00:00`).toLocaleDateString(locale(), { day: "numeric", month: "short" })}` : ""}{x.status === "DOING" ? ` · ${t("En cours")}` : ""}</T></View>
+          <View><T bold>{x.title}</T><T soft size={13}>{x.channel}{x.dueOn ? ` · ${t("pour le")} ${new Date(`${x.dueOn}T12:00:00`).toLocaleDateString(locale(), { day: "numeric", month: "short" })}` : ""}{x.status === "DOING" ? ` · ${t("En cours")}` : ""}</T></View>
           <Button tone="soft" title={x.status === "TODO" ? t("Commencer") : t("Terminer")} onPress={() => void move(x, x.status === "TODO" ? "DOING" : "DONE")} />
         </View>
       ))}

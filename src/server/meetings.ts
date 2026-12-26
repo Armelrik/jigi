@@ -16,9 +16,10 @@ import { cancelMissed } from "./missed";
 import { emailEnabled, sendEmail } from "./email";
 import { meetingUrl } from "./env";
 import { ApiError, forbidden, notFound } from "./http";
-import { closeRoom, joinToken, kick, mediaEnabled, openRoom } from "./media";
+import { closeRoom, joinToken, kick, mediaEnabled, openRoom, stopCapture } from "./media";
 import { pushMeeting } from "./push";
 import { memberChannel, publish } from "./realtime";
+import { closeRecordings, recordingReady } from "./recordings";
 import type { AppSession } from "./session";
 
 const roomName = (m: { tenantId: string; id: string }) => `${m.tenantId}_${m.id}`;
@@ -33,7 +34,9 @@ const include = { invites: { include: { membership: { select: { user: { select: 
 type Row = Prisma.MeetingGetPayload<{ include: typeof include }>;
 async function toDto(tx: Tx, s: AppSession, rows: Row[]): Promise<MeetingDto[]> {
   const hosts = new Map((await tx.membership.findMany({ where: { id: { in: rows.map((r) => r.hostId) } }, include: { user: true } })).map((m) => [m.id, m.user.displayName]));
+  const taped = new Map((await tx.recording.groupBy({ by: ["meetingId"], where: { meetingId: { in: rows.map((r) => r.id) }, NOT: { audioEgress: null, videoEgress: null } }, _count: true })).map((r) => [r.meetingId, r._count]));
   return rows.map((m) => ({
+    recordings: taped.get(m.id) ?? 0,
     id: m.id, title: m.title, description: m.description, kind: m.kind, state: m.state, code: m.code, url: meetingUrl(m.code), startAt: m.startAt.toISOString(), endedAt: m.endedAt?.toISOString() ?? null,
     series: !!m.seriesId, durationMin: m.durationMin, lobby: m.lobby, isHost: m.hostId === s.membershipId, hostName: hosts.get(m.hostId) ?? "", invitees: m.invites.map((i) => ({ id: i.membershipId, name: i.membership.user.displayName, response: i.response })),
     myResponse: m.invites.find((i) => i.membershipId === s.membershipId)?.response ?? null,
@@ -56,7 +59,7 @@ export async function calendar(tx: Tx, s: AppSession, from: Date, to: Date) {
   return toDto(tx, s, rows);
 }
 
-export interface MeetingInput { kind: "INSTANT" | "SCHEDULED" | "CALL"; title?: string; description?: string; startAt?: string; durationMin?: number; inviteeIds?: string[]; guestEmails?: string[]; lobby?: boolean; audioOnly?: boolean; conversationId?: string; repeat?: { every: Repeat; count: number; timezone: string } }
+export interface MeetingInput { kind: "INSTANT" | "SCHEDULED" | "CALL"; title?: string; description?: string; startAt?: string; durationMin?: number; inviteeIds?: string[]; guestEmails?: string[]; lobby?: boolean; recordable?: boolean; audioOnly?: boolean; conversationId?: string; repeat?: { every: Repeat; count: number; timezone: string } }
 
 export async function createMeeting(s: AppSession, p: MeetingInput) {
   if (p.guestEmails?.length && emailEnabled() && !s.emailVerified) throw new ApiError(403, "unverified", "Confirmez votre adresse e-mail avant d'inviter des personnes externes.");
@@ -82,7 +85,7 @@ export async function createMeeting(s: AppSession, p: MeetingInput) {
     const dates = p.repeat ? occurrences(startAt, p.repeat.every, p.repeat.count, p.repeat.timezone) : [startAt], seriesId = dates.length > 1 ? randomUUID() : null, all = dates.map((startAt) => ({ id: randomUUID(), startAt })), id = all[0]!.id;
     await tx.meeting.createMany({ data: all.map(({ id, startAt }) => ({
       id, seriesId, tenantId: s.tenantId, hostId: s.membershipId, kind: p.kind, title: p.title?.trim() || "Réunion", description: p.description?.trim() || null, code: newToken(16), startAt, durationMin: p.durationMin ?? 30,
-      timezone: s.timezone, lobby: p.lobby ?? true, audioOnly: p.audioOnly ?? false, conversationId: p.kind === "CALL" ? p.conversationId : null,
+      timezone: s.timezone, lobby: p.lobby ?? true, recordable: p.recordable ?? true, audioOnly: p.audioOnly ?? false, conversationId: p.kind === "CALL" ? p.conversationId : null,
     })) });
     await tx.meetingInvite.createMany({ data: all.flatMap((m) => valid.map((v) => ({ tenantId: s.tenantId, meetingId: m.id, membershipId: v.id }))) });
     if (p.kind === "CALL") await sendMessage(tx, s, p.conversationId!, { clientId: randomUUID(), body: p.audioOnly ? "Appel audio" : "Appel vidéo", meetingId: id });
@@ -165,12 +168,15 @@ const isHost = (m: Meeting, a: Attendee | null, memberId?: string) => m.hostId =
 /** État de la salle, lu avant l'entrée puis régulièrement pendant la réunion. Applique la durée maximale de l'offre. */
 export async function roomInfo(code: string, s: AppSession | null): Promise<RoomInfo> {
   const ref = await locate(code);
-  const { info, expired } = await withTenant(ref.tenantId, async (tx) => {
+  const { info, expired, cut } = await withTenant(ref.tenantId, async (tx) => {
     let m = await tx.meeting.findUniqueOrThrow({ where: { id: ref.id } });
     const org = await tx.organization.findUniqueOrThrow({ where: { id: m.tenantId } });
     const max = PLANS[org.plan].maxDuration;
     const expired = m.state === "LIVE" && overtime(m.startedAt, max, new Date());
     if (expired) m = await finish(tx, m);
+    let rec = m.state === "LIVE" ? await tx.recording.findFirst({ where: { meetingId: m.id, state: { in: ["STARTING", "RECORDING"] } } }) : null;
+    const cut = rec?.stopBy && rec.stopBy < new Date() ? await closeRecordings(tx, m.id) : [];
+    if (cut.length) rec = null;
     const { member, attendee } = await whoAmI(tx, m, s);
     const host = isHost(m, attendee, member?.id);
     const hostUser = await tx.membership.findUnique({ where: { id: m.hostId }, include: { user: true } });
@@ -179,11 +185,13 @@ export async function roomInfo(code: string, s: AppSession | null): Promise<Room
       title: m.title, org: org.name, hostName: hostUser?.user.displayName ?? "", state: m.state, startAt: m.startAt.toISOString(), kind: m.kind, audioOnly: m.audioOnly,
       me: { memberName: member?.user.displayName ?? null, attendee: attendee?.state ?? null, isHost: host }, meetingId: host ? m.id : null, locked: m.locked, lobby: m.lobby,
       endsAt: m.startedAt && m.state === "LIVE" ? new Date(m.startedAt.getTime() + max * 60_000).toISOString() : null,
+      recording: rec && { on: rec.state === "RECORDING", video: rec.video }, canRecord: host && !!member && m.recordable && recordingReady(org), canTranscribe: host && org.aiEnabled && PLANS[org.plan].ai,
       waiting: waiting.map((w) => ({ id: w.id, name: w.displayName, guest: !w.membershipId })), mediaReady: mediaEnabled(),
     };
-    return { info, expired };
+    return { info, expired, cut };
   });
   if (expired) await closeRoom(roomName(ref));
+  await Promise.all(cut.map(stopCapture));
   return info;
 }
 
@@ -236,6 +244,7 @@ export async function joinMeeting(code: string, s: AppSession | null, guestName?
 async function finish(tx: Tx, m: Meeting) {
   const done = await tx.meeting.update({ where: { id: m.id }, data: { state: "ENDED", endedAt: new Date() } });
   await tx.attendee.updateMany({ where: { meetingId: m.id, state: "WAITING" }, data: { state: "DENIED" } });
+  await closeRecordings(tx, m.id); // la fermeture de la salle termine la capture
   await refreshCall(tx, m.tenantId, m.id);
   return done;
 }
@@ -290,6 +299,8 @@ export interface MediaEvent { id: string; type: string; room: string; identity?:
 export async function applyMediaEvent(e: MediaEvent) {
   const [tenantId, meetingId] = e.room.split("_");
   if (!tenantId || !meetingId) return;
+  // Le service d'enregistrement entre aussi dans la salle : ce n'est ni un intrus, ni une personne à compter.
+  if (e.identity && !/^[0-9a-f-]{36}$/.test(e.identity)) return;
   const intruder = await withTenant(tenantId, async (tx) => {
     const { count } = await tx.externalReceipt.createMany({ data: [{ provider: "livekit", eventId: e.id }], skipDuplicates: true });
     const m = count ? await tx.meeting.findUnique({ where: { id: meetingId } }) : null;

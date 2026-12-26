@@ -15,6 +15,13 @@ async function sign(method: "GET" | "PUT", key: string, seconds: number, query: 
   for (const [k, v] of Object.entries(query)) u.searchParams.set(k, v);
   return (await client.sign(u.href, { method, headers, aws: { signQuery: true, allHeaders: true } })).url;
 }
+/** Destination remise au service d'enregistrement, qui dépose lui-même les fichiers. */
+export function storageTarget() { config(); return { endpoint: process.env.S3_ENDPOINT!, bucket: process.env.S3_BUCKET!, accessKey: process.env.S3_ACCESS_KEY_ID!, secret: process.env.S3_SECRET_ACCESS_KEY!, region: process.env.S3_REGION || "auto" }; }
+export async function readRange(key: string, from: number, to: number): Promise<Uint8Array<ArrayBuffer>> {
+  const { base, client } = config(), r = await client.fetch(`${base}/${key}`, { headers: { range: `bytes=${from}-${to - 1}` }, signal: AbortSignal.timeout(30_000) });
+  if (r.status !== 206) throw new Error(`Stockage : HTTP ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
 /** La taille exacte fait partie de la signature : le stockage refuse tout autre contenu. */
 export const uploadUrl = (key: string, size: number) => sign("PUT", key, 300, {}, { "content-type": "application/octet-stream", "content-length": String(size) });
 export const downloadUrl = (key: string, o: { type: string; disposition: string; seconds: number }) => sign("GET", key, o.seconds, { "response-content-type": o.type, "response-content-disposition": o.disposition });

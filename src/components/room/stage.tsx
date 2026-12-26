@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { time } from "@/lib/format";
 import type { RoomInfo } from "@/lib/types";
 import type { Mode, useRoom } from "./use-room";
+import { Recording } from "./recording";
 import { t } from "@/lib/i18n";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
@@ -56,6 +57,7 @@ export function Stage({ r, info, code, refresh }: { r: ReturnType<typeof useRoom
       {remotes.map((p) => <Sound key={p.identity} p={p} />)}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         <div className="min-w-0 flex-1"><h1 className="truncate font-display text-lg font-bold">{info.title}</h1><p className="text-xs tabular-nums text-slate-300">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}{left !== null && left <= 5 && <span className="ml-2 text-sun-400">{t("Fin dans")}{" "}{Math.max(left, 0)}{" "}{t("min (limite de l'offre)")}</span>}</p></div>
+        <Recording info={info} refresh={refresh} leave={() => void r.leave()} pill={pill} />
         {q && <span className={cn(pill, q.tone)}><q.icon className="h-4 w-4" /><span className="hidden sm:inline">{t(q.label)}</span></span>}
         <button className={cn(pill, r.mode !== "auto" && "text-accent-400")} onClick={() => setNet(true)}><Wifi className="h-4 w-4" />{t("Jigi Lite")}{r.mode !== "auto" && ` ${t("actif")}`}</button>
       </header>

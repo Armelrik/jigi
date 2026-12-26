@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import useSWR from "swr";
-import { CalendarDays, CalendarPlus, Check, ClipboardCheck, Download, Link2, ListTodo, MessageCircle, Pencil, Repeat, Users, Video, X } from "lucide-react";
+import { CalendarDays, CalendarPlus, Check, ClipboardCheck, Download, FileText, Link2, ListTodo, MessageCircle, Pencil, Repeat, Users, Video, X } from "lucide-react";
 import { Avatar, Badge, Empty, ErrorNote, Field, Modal } from "@/components/ui";
 import { useApp, useConversations, useDailies, useMeetings, usePeople } from "@/components/shell/context";
 import { ActionRow } from "@/components/daily";
@@ -34,6 +34,7 @@ export function MeetingCard({ m, onChange, full }: { m: MeetingDto; onChange: ()
         <div className="min-w-0 flex-1 basis-48"><h3 className="truncate font-semibold">{m.title}</h3><p className="text-sm text-ink-muted">{range(m.startAt, m.durationMin)}{m.series && <Repeat className="ml-1.5 inline h-3.5 w-3.5" aria-label={t("Réunion répétée")} />}{live && <span className="ml-2 font-semibold text-accent-600 dark:text-accent-400">{t("En cours")}</span>}{m.state === "CANCELED" && <span className="ml-2 font-semibold">{t("Annulée")}</span>}</p>{full && <p className="mt-0.5 text-xs text-ink-muted">{t("Organisée par")}{" "}{m.isHost ? "vous" : m.hostName}</p>}</div>
         {!past && <a className={live || !full ? "btn-primary px-3 py-2" : "btn-soft px-3 py-2"} href={`/r/${m.code}`}>{m.isHost && !live ? t("Démarrer") : t("Rejoindre")}</a>}
       </div>
+      {full && m.recordings > 0 && <Link className="btn-soft mt-3 px-2.5 py-1.5 text-xs" href={`/reunions/${m.id}`}><FileText className="h-3.5 w-3.5" />{t("Enregistrement et compte rendu")}</Link>}
       {full && !past && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
         {m.myResponse && <div className="flex gap-1" role="group" aria-label={t("Votre réponse")}>{([["ACCEPTED", t("Je viens")], ["TENTATIVE", t("Peut-être")], ["DECLINED", t("Non")]] as const).map(([v, l]) => <button key={v} aria-pressed={m.myResponse === v} onClick={() => act(() => api(`/meetings/${m.id}/rsvp`, "POST", { response: v }))} className={cn("rounded-lg border px-2.5 py-1.5 text-xs font-medium", m.myResponse === v ? "border-brand-400 bg-tint text-link" : "border-line hover:bg-surface-muted")}>{l}</button>)}</div>}
         <button className="btn-soft px-2.5 py-1.5 text-xs" onClick={() => act(async () => { await navigator.clipboard.writeText(m.url); setCopied(true); setTimeout(() => setCopied(false), 2000); })}>{copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}{copied ? t("Copié") : t("Copier le lien")}</button>
@@ -78,7 +79,7 @@ export function ScheduleDialog({ onClose, onDone, day }: { onClose: () => void; 
     <Modal title={t("Planifier une réunion")} onClose={onClose}>
       <form className="space-y-4" onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setError(""); const f = new FormData(e.currentTarget), s = (k: string) => String(f.get(k) ?? "");
-        try { const r = await api<{ meeting: MeetingDto; emailsSent: number }>("/meetings", "POST", { kind: "SCHEDULED", title: s("title"), description: s("description"), startAt: new Date(s("start")).toISOString(), durationMin: Number(s("duration")), inviteeIds: picked, ...(every ? { repeat: { every, count: Number(s("count")), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } } : {}), guestEmails: every ? [] : s("guests").split(/[\s,;]+/).filter(Boolean), lobby: f.has("lobby") }); onDone(); setDone({ url: r.meeting.url, sent: r.emailsSent }); }
+        try { const r = await api<{ meeting: MeetingDto; emailsSent: number }>("/meetings", "POST", { kind: "SCHEDULED", title: s("title"), description: s("description"), startAt: new Date(s("start")).toISOString(), durationMin: Number(s("duration")), inviteeIds: picked, ...(every ? { repeat: { every, count: Number(s("count")), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } } : {}), guestEmails: every ? [] : s("guests").split(/[\s,;]+/).filter(Boolean), lobby: f.has("lobby"), recordable: !f.has("sensitive") }); onDone(); setDone({ url: r.meeting.url, sent: r.emailsSent }); }
         catch (err) { setError(err instanceof RangeError ? t("Date invalide.") : message(err)); setBusy(false); }
       }}>
         <Field label={t("Sujet")}><input name="title" className="field" required maxLength={120} autoFocus /></Field>
@@ -89,6 +90,7 @@ export function ScheduleDialog({ onClose, onDone, day }: { onClose: () => void; 
         {!every && <Field label={t("Invités externes (facultatif)")} hint={t("Adresses e-mail séparées par des virgules. Aucun compte n'est nécessaire pour eux.")}><input name="guests" className="field" /></Field>}
         <Field label={t("Description (facultatif)")}><textarea name="description" rows={2} className="field" maxLength={2000} /></Field>
         <label className="flex items-center gap-3 text-sm"><input name="lobby" type="checkbox" defaultChecked className="h-4 w-4" />{t("Salle d'attente pour les invités externes")}</label>
+        {me.recordingEnabled && <label className="flex items-center gap-3 text-sm"><input name="sensitive" type="checkbox" className="h-4 w-4" />{t("Réunion sensible : interdire l'enregistrement")}</label>}
         <ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={busy}>{t("Planifier")}</button>
       </form>
     </Modal>

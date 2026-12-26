@@ -1,6 +1,7 @@
 import "server-only";
 import { db, withTenant, withUser } from "./db";
 import { ApiError, forbidden } from "./http";
+import { wipeAll } from "./recordings";
 import { evictMember } from "./meetings";
 import { confirmIdentity } from "./security";
 import type { AppSession } from "./session";
@@ -11,6 +12,7 @@ export async function deleteOrganization(s: AppSession, name: string, password?:
   if (s.role !== "OWNER") throw forbidden("Seul le propriétaire peut supprimer l'espace.");
   await confirmIdentity(s, password);
   if (name.trim() !== s.tenantName) throw new ApiError(422, "name", "Le nom saisi ne correspond pas à celui de l'espace.");
+  if (storageConfig()) await wipeAll(s.tenantId);
   const members = await withTenant(s.tenantId, (tx) => tx.membership.findMany({ where: { status: "ACTIVE" }, select: { id: true } }));
   for (const m of members) await evictMember(s.tenantId, m.id);
   if (storageConfig()) for (const start = Date.now(); ;) {

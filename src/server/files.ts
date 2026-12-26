@@ -11,7 +11,8 @@ import type { AppSession } from "./session";
 import { downloadUrl, objectKey, removeObject, storageConfig, storedSize, uploadUrl } from "./storage";
 
 export const fileDto = (f: { id: string; name: string; size: number; mime: string }): FileDto => ({ id: f.id, name: f.name, size: f.size, image: isImage(f.mime), audio: isAudio(f.mime) });
-export const storageUsed = async (tx: Tx) => (await tx.file.aggregate({ where: { state: { not: "TRASH" } }, _sum: { size: true } }))._sum.size ?? 0;
+/** Fichiers joints et enregistrements de réunion. */
+export const storageUsed = async (tx: Tx) => { const [f, r] = await Promise.all([tx.file.aggregate({ where: { state: { not: "TRASH" } }, _sum: { size: true } }), tx.recording.aggregate({ _sum: { audioSize: true, videoSize: true } })]); return (f._sum.size ?? 0) + Number(r._sum.audioSize ?? 0) + Number(r._sum.videoSize ?? 0); };
 
 /** Réserve la place, puis donne un lien d'envoi valable cinq minutes pour ce seul fichier. */
 export async function startUpload(s: AppSession, conversationId: string, p: { name: string; size: number; mime: string }) {

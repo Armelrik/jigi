@@ -1,5 +1,6 @@
 import "server-only";
-import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver } from "livekit-server-sdk";
+import { AccessToken, AudioCodec, EgressClient, EgressStatus, EncodedFileOutput, EncodedFileType, EncodingOptions, RoomServiceClient, S3Upload, TrackSource, WebhookReceiver, type EgressInfo } from "livekit-server-sdk";
+import { storageTarget } from "./storage";
 
 /** Fournisseur média. Seul ce fichier connaît LiveKit : passer du cloud à un serveur propre ne change que ces variables. */
 function config() {
@@ -28,6 +29,30 @@ export async function joinToken(p: { room: string; identity: string; name: strin
 const quiet = async (p: Promise<unknown>) => { try { await p; } catch { /* salle ou participant déjà parti */ } };
 export async function kick(room: string, identity: string) { const c = config(); if (c) await quiet(rooms(c).removeParticipant(room, identity)); }
 export async function closeRoom(room: string) { const c = config(); if (c) await quiet(rooms(c).deleteRoom(room)); }
+
+// ── Enregistrement ──────────────────────────────────────────────────
+
+const egress = () => { const c = config()!; return new EgressClient(process.env.LIVEKIT_EGRESS_URL || c.url.replace(/^ws/, "http"), c.key, c.secret); };
+/** Fichier que le service vidéo dépose lui-même dans le stockage privé. Son : MP3 à débit constant, donc découpable pour la transcription. */
+export async function startCapture(room: string, key: string, video: boolean): Promise<string> {
+  const { endpoint, bucket, accessKey, secret, region } = storageTarget();
+  const file = new EncodedFileOutput({ fileType: video ? EncodedFileType.MP4 : EncodedFileType.MP3, filepath: key, disableManifest: true, output: { case: "s3", value: new S3Upload({ endpoint, bucket, accessKey, secret, region, forcePathStyle: true }) } });
+  const info = await egress().startRoomCompositeEgress(room, file, video
+    ? { layout: "speaker", encodingOptions: new EncodingOptions({ width: 1280, height: 720, framerate: 20, videoBitrate: 1200, audioBitrate: 64 }) }
+    : { audioOnly: true, encodingOptions: new EncodingOptions({ audioCodec: AudioCodec.AC_MP3, audioBitrate: 64, audioFrequency: 44100 }) });
+  return info.egressId;
+}
+export const stopCapture = async (id: string) => { if (config()) await quiet(egress().stopEgress(id)); };
+export interface CaptureEnd { id: string; room: string; durationMs: number }
+/** Null tant que l'enregistrement tourne. */
+export function captureEnd(e: EgressInfo): CaptureEnd | null {
+  if (![EgressStatus.EGRESS_COMPLETE, EgressStatus.EGRESS_FAILED, EgressStatus.EGRESS_ABORTED, EgressStatus.EGRESS_LIMIT_REACHED].includes(e.status)) return null;
+  if (e.error) console.error(JSON.stringify({ at: "egress", status: EgressStatus[e.status], error: e.error.slice(0, 160) }));
+  const f = e.fileResults[0], ns = f?.duration || (e.endedAt && e.startedAt ? e.endedAt - e.startedAt : BigInt(0));
+  return { id: e.egressId, room: e.roomName, durationMs: Math.max(0, Math.round(Number(ns) / 1e6)) };
+}
+/** Relit un enregistrement dont la fin n'a pas été annoncée. « gone » : le service ne le connaît plus. */
+export async function lookCapture(id: string): Promise<CaptureEnd | "running" | "gone"> { const [e] = await egress().listEgress({ egressId: id }); return e ? captureEnd(e) ?? "running" : "gone"; }
 
 export async function verifyWebhook(body: string, authorization: string | null) {
   const c = config();

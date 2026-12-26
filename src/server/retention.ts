@@ -2,6 +2,7 @@ import "server-only";
 import { after } from "next/server";
 import { withTenant } from "./db";
 import { sweep } from "./files";
+import { expireRecordings } from "./recordings";
 import { storageConfig } from "./storage";
 
 const last = new Map<string, number>(), BATCH = 500;
@@ -13,6 +14,7 @@ export function expireLater(tenantId: string) {
   after(async () => { try { await expire(tenantId); } catch (e) { console.error(JSON.stringify({ at: "retention", error: (e as Error).name })); } });
 }
 async function expire(tenantId: string) {
+  if (storageConfig()) await expireRecordings(tenantId);
   // Réponses vocales du Daily : elles suivent la même durée que les autres fichiers.
   const spoken = await withTenant(tenantId, async (tx) => {
     const { retentionDays: days } = await tx.organization.findUniqueOrThrow({ where: { id: tenantId }, select: { retentionDays: true } });

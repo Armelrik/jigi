@@ -4,6 +4,8 @@ Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les
 
 - **Messages** : canaux publics et privés, discussions à deux, mentions, réponses, réactions, messages vocaux, recherche. Un message écrit hors connexion part au retour du réseau, sans doublon.
 - **Réunions** : appel immédiat, réunion planifiée, invités externes par lien et sans compte, salle d'attente, partage d'écran, main levée, discussion.
+- **Enregistrement** : son seul ou vidéo et son, dans les espaces où un administrateur l'a activé. Annonce à tous avant la capture, témoin permanent, réunions sensibles exclues, fichiers privés effacés après 30 jours par défaut.
+- **Transcription et compte rendu** (facultatif, Groq) : e-mail et notification dès que le texte est prêt, puis résumé, décisions, questions et actions horodatés, partagés seulement après relecture de l'organisateur.
 - **Jigi Lite** : vidéo réduite ou audio seul, avec l'estimation des données consommées.
 - **Agenda** : mois et semaine, réunions répétées, invitations, réponses, export ICS.
 - **Daily** : point d'équipe écrit ou vocal rattaché à un canal, récapitulatif relu avant publication (synthèse par IA facultative), actions confiées et suivies.
@@ -40,6 +42,8 @@ pnpm dev
 ```
 
 Le webhook LiveKit doit viser `/api/v1/webhooks/livekit` : il mesure les minutes consommées. Sans lui, les appels fonctionnent mais les quotas restent à zéro.
+
+L'enregistrement utilise le service Egress de LiveKit : il dépose les fichiers directement dans le stockage S3, dont il reçoit les accès à chaque capture. Un enregistrement vidéo lance deux captures, l'image et le son seul, ce dernier servant à la transcription. La transcription avance par morceaux de dix minutes et reprend là où elle s'était arrêtée si le fournisseur limite le débit.
 
 | Commande | Rôle |
 | --- | --- |

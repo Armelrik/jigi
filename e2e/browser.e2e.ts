@@ -51,7 +51,7 @@ test("appel vidéo dans un canal, invité externe, Jigi Lite, exclusion et fin",
   await moussa!.getByRole("button", { name: /Jigi Lite/ }).click(); await moussa!.getByText("Audio seul").click(); await moussa!.locator('[data-name="Awa Koné"][data-video=off]').waitFor(); await awa!.locator('[data-name="Moussa Traoré"][data-video=off]').waitFor(); await moussa!.getByText(/environ \d/).waitFor(); await shot(moussa!, "jigi-lite"); await moussa!.keyboard.press("Escape");
   await awa!.getByLabel("Participants").click(); await awa!.getByLabel("Exclure Fatou Cliente").click(); await guest.getByText("Vous avez été retiré de la réunion").waitFor(); await guest.goto(url); await guest.getByRole("button", { name: "Rejoindre", exact: true }).click(); await guest.getByText("vous a été refusé").waitFor();
   await awa!.getByLabel("Quitter").click(); await awa!.getByRole("button", { name: "Terminer pour tout le monde" }).click(); await Promise.all([awa!, moussa!].map((p) => p.getByText("La réunion est terminée").waitFor()));
-  await awa!.waitForTimeout(800); const org = await a.ok("GET", "/organization"); assert.ok(org.minutes.used >= 3, `minutes mesurées par les webhooks LiveKit : ${org.minutes.used}`);
+  const t0 = Date.now(); let org = await a.ok("GET", "/organization"); while (org.minutes.used < 3 && Date.now() - t0 < 8000) { await awa!.waitForTimeout(300); org = await a.ok("GET", "/organization"); } assert.ok(org.minutes.used >= 3, `minutes mesurées par les webhooks LiveKit : ${org.minutes.used}`);
 });
 
 test("planifier, contacts, paramètres, et navigation au clavier", async () => {

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db, withUser } from "@/server/db";
 import { currentSession } from "@/server/session";
 
-const TO = /^\/(reunions|daily|parametres|messages(\/[0-9a-f-]{36})?|r\/[\w-]{22})$/;
+const TO = /^\/(reunions(\/[0-9a-f-]{36})?|daily|parametres|messages(\/[0-9a-f-]{36})?|r\/[\w-]{22})$/;
 const ORG = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Ouverture d'une notification : passe d'abord dans l'espace concerné, si la personne en est membre. */
 export async function GET(req: Request) {
