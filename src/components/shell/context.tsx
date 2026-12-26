@@ -1,0 +1,58 @@
+"use client";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import useSWR, { SWRConfig, useSWRConfig } from "swr";
+import { api, get } from "@/lib/api";
+import type { ConversationDto, MeDto, MeetingDto, Person } from "@/lib/types";
+
+interface Ctx { me: MeDto; live: boolean; onEvent: (fn: (id: string) => void) => () => void; refreshMe: () => void }
+const C = createContext<Ctx | null>(null);
+export const useApp = () => useContext(C)!;
+
+const listeners = new Set<(id: string) => void>();
+
+/**
+ * Flux temps réel par EventSource (Ably, sans SDK à télécharger) s'il est configuré ; sinon `live` reste faux et les
+ * écrans interrogent plus souvent. Le jeton dure 15 minutes : on se reconnecte avec un nouveau avant l'échéance.
+ */
+function useRealtime(onChange: () => void) {
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    let source: EventSource | null = null, timer: ReturnType<typeof setTimeout> | undefined, stopped = false;
+    const later = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => void open(), ms); };
+    const open = async () => {
+      const r = await api<{ token: { token: string } | null; channel: string }>("/realtime/token", "POST").catch(() => undefined);
+      if (stopped) return;
+      if (!r) return later(30_000);
+      if (!r.token) return; // temps réel non configuré
+      const old = source, next = new EventSource(`https://realtime.ably.io/event-stream?v=1.2&channels=${encodeURIComponent(r.channel)}&accessToken=${encodeURIComponent(r.token.token)}`);
+      source = next;
+      next.onopen = () => { old?.close(); setLive(true); onChange(); };
+      next.onmessage = (m) => {
+        try { const e = JSON.parse((JSON.parse(m.data as string) as { data: string }).data) as { entity_id: string }; listeners.forEach((l) => l(e.entity_id)); onChange(); } catch { /* enveloppe inconnue */ }
+      };
+      next.onerror = () => { next.close(); old?.close(); setLive(false); if (source === next) later(5_000); };
+      later(13 * 60_000);
+    };
+    void open();
+    return () => { stopped = true; clearTimeout(timer); source?.close(); };
+  }, [onChange]);
+  return live;
+}
+
+function Inner({ me: initial, children }: { me: MeDto; children: React.ReactNode }) {
+  const { mutate } = useSWRConfig();
+  const { data: me = initial, mutate: refreshMe } = useSWR<MeDto>("/me", get, { fallbackData: initial, revalidateOnMount: false, refreshInterval: 60_000 });
+  const onChange = useCallback(() => { void mutate("/conversations"); void mutate("/meetings"); }, [mutate]);
+  const live = useRealtime(onChange);
+  const onEvent = useCallback((fn: (id: string) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, []);
+  useEffect(() => { if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") void navigator.serviceWorker.register("/sw.js").catch(() => {}); }, []);
+  const value = useMemo(() => ({ me, live, onEvent, refreshMe: () => void refreshMe() }), [me, live, onEvent, refreshMe]);
+  return <C.Provider value={value}>{children}</C.Provider>;
+}
+export function AppProvider(p: { me: MeDto; children: React.ReactNode }) {
+  // Cache neuf à chaque organisation : aucune donnée d'un espace ne subsiste dans un autre.
+  return <SWRConfig key={p.me.membershipId} value={{ provider: () => new Map(), revalidateOnFocus: true }}><Inner {...p} /></SWRConfig>;
+}
+export const useConversations = () => { const { live } = useApp(); return useSWR<ConversationDto[]>("/conversations", get, { refreshInterval: live ? 30_000 : 5_000 }); };
+export const useMeetings = () => { const { live } = useApp(); return useSWR<MeetingDto[]>("/meetings", get, { refreshInterval: live ? 30_000 : 8_000 }); };
+export const usePeople = () => useSWR<Person[]>("/members", get, { refreshInterval: 45_000 });

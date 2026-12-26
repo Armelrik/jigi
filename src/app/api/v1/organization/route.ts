@@ -1,0 +1,30 @@
+import { z } from "zod";
+import { can } from "@/domain/roles";
+import { PLANS, memberLimit, quotaLevel } from "@/domain/plans";
+import { Name } from "@/lib/schemas";
+import { audit } from "@/server/audit";
+import { withTenant } from "@/server/db";
+import { authed, forbidden } from "@/server/http";
+import { monthlyMinutes } from "@/server/meetings";
+
+export const GET = authed(async ({ s }) => withTenant(s.tenantId, async (tx) => {
+  const showUsage = can(s.role, "usage.read");
+  const members = await tx.membership.count({ where: { status: "ACTIVE" } });
+  const minutes = showUsage ? await monthlyMinutes(tx) : 0;
+  const logs = can(s.role, "audit.read") ? await tx.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 50 }) : [];
+  const users = new Map((await tx.membership.findMany({ where: { userId: { in: logs.flatMap((l) => (l.actorId ? [l.actorId] : [])) } }, include: { user: true } })).map((m) => [m.userId, m.user.displayName]));
+  const p = PLANS[s.plan];
+  return {
+    name: s.tenantName, timezone: s.timezone, plan: p.name, room: p.room, maxDuration: p.maxDuration, members: { used: members, limit: memberLimit(s.plan, s.memberLimit) },
+    minutes: showUsage ? { used: minutes, limit: p.minutes, level: quotaLevel(minutes, p.minutes) } : null,
+    audit: logs.map((l) => ({ id: l.id, action: l.action, who: l.actorId ? users.get(l.actorId) ?? "Ancien membre" : "Invité", at: l.createdAt.toISOString(), result: l.result })),
+  };
+}));
+export const PATCH = authed(async ({ s, read }) => {
+  if (!can(s.role, "org.manage")) throw forbidden();
+  const b = await read(z.object({ name: Name("le nom de l'entreprise").optional(), timezone: z.string().refine((t) => { try { new Intl.DateTimeFormat("fr", { timeZone: t }); return true; } catch { return false; } }, "Fuseau horaire inconnu.").optional() }));
+  await withTenant(s.tenantId, async (tx) => {
+    await tx.organization.update({ where: { id: s.tenantId }, data: b });
+    await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "organization.update" });
+  });
+});

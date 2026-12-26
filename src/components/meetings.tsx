@@ -1,0 +1,103 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import useSWR from "swr";
+import { CalendarDays, CalendarPlus, Check, Download, Link2, MessageCircle, Users, Video, X } from "lucide-react";
+import { Avatar, Badge, Empty, ErrorNote, Field, Modal } from "@/components/ui";
+import { useApp, useConversations, useMeetings, usePeople } from "@/components/shell/context";
+import { api, get, message } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { dayLabel, range } from "@/lib/format";
+import type { MeetingDto } from "@/lib/types";
+
+export function useInstant() {
+  const router = useRouter(), [error, setError] = useState("");
+  return { error, start: async () => { try { const { meeting } = await api<{ meeting: MeetingDto }>("/meetings", "POST", { kind: "INSTANT" }); router.push(`/r/${meeting.code}`); } catch (e) { setError(message(e)); } } };
+}
+export function JoinDialog({ onClose }: { onClose: () => void }) {
+  const router = useRouter(), [v, setV] = useState(""), [error, setError] = useState("");
+  return <Modal title="Rejoindre une réunion" onClose={onClose}><form className="space-y-4" onSubmit={(e) => { e.preventDefault(); const code = /(?:\/r\/|^)([\w-]{22})\s*$/.exec(v.trim())?.[1]; if (code) router.push(`/r/${code}`); else setError("Collez le lien complet de la réunion."); }}><Field label="Lien de la réunion"><input className="field" value={v} onChange={(e) => setV(e.target.value)} placeholder="https://…/r/…" autoFocus required /></Field><ErrorNote>{error}</ErrorNote><button className="btn-primary w-full">Rejoindre</button></form></Modal>;
+}
+
+export function MeetingCard({ m, onChange, full }: { m: MeetingDto; onChange: () => void; full?: boolean }) {
+  const [copied, setCopied] = useState(false), [cancel, setCancel] = useState(false), [error, setError] = useState("");
+  const live = m.state === "LIVE", past = m.state === "ENDED" || m.state === "CANCELED";
+  const act = async (fn: () => Promise<unknown>) => { setError(""); try { await fn(); onChange(); } catch (e) { setError(message(e)); } };
+  return (
+    <article className="card relative overflow-hidden p-4 pl-5"><span className={cn("absolute inset-y-0 left-0 w-1", live ? "bg-accent-500" : past ? "bg-line" : "bg-brand-500")} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-tint text-link">{m.kind === "SCHEDULED" ? <CalendarDays className="h-5 w-5" /> : <Video className="h-5 w-5" />}</span>
+        <div className="min-w-0 flex-1 basis-48"><h3 className="truncate font-semibold">{m.title}</h3><p className="text-sm text-ink-muted">{range(m.startAt, m.durationMin)}{live && <span className="ml-2 font-semibold text-accent-600 dark:text-accent-400">En cours</span>}{m.state === "CANCELED" && <span className="ml-2 font-semibold">Annulée</span>}</p>{full && <p className="mt-0.5 text-xs text-ink-muted">Organisée par {m.isHost ? "vous" : m.hostName}</p>}</div>
+        {!past && <a className={live || !full ? "btn-primary px-3 py-2" : "btn-soft px-3 py-2"} href={`/r/${m.code}`}>{m.isHost && !live ? "Démarrer" : "Rejoindre"}</a>}
+      </div>
+      {full && !past && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
+        {m.myResponse && <div className="flex gap-1" role="group" aria-label="Votre réponse">{([["ACCEPTED", "Je viens"], ["TENTATIVE", "Peut-être"], ["DECLINED", "Non"]] as const).map(([v, l]) => <button key={v} aria-pressed={m.myResponse === v} onClick={() => act(() => api(`/meetings/${m.id}/rsvp`, "POST", { response: v }))} className={cn("rounded-lg border px-2.5 py-1.5 text-xs font-medium", m.myResponse === v ? "border-brand-400 bg-tint text-link" : "border-line hover:bg-surface-muted")}>{l}</button>)}</div>}
+        <button className="btn-soft px-2.5 py-1.5 text-xs" onClick={() => act(async () => { await navigator.clipboard.writeText(m.url); setCopied(true); setTimeout(() => setCopied(false), 2000); })}>{copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}{copied ? "Copié" : "Copier le lien"}</button>
+        {m.kind === "SCHEDULED" && <a className="btn-soft px-2.5 py-1.5 text-xs" href={`/api/v1/meetings/${m.id}/ics`}><Download className="h-3.5 w-3.5" />Agenda</a>}
+        {m.isHost && m.state === "SCHEDULED" && <button className="btn px-2.5 py-1.5 text-xs text-red-700 hover:bg-red-500/10 dark:text-red-300" onClick={() => setCancel(true)}><X className="h-3.5 w-3.5" />Annuler</button>}
+        {m.invitees.length > 0 && <span className="ml-auto flex -space-x-2">{m.invitees.slice(0, 5).map((i) => <span key={i.id} title={`${i.name} : ${{ ACCEPTED: "vient", DECLINED: "ne vient pas", TENTATIVE: "peut-être", PENDING: "sans réponse" }[i.response]}`} className={cn("rounded-full ring-2 ring-surface", i.response === "DECLINED" && "opacity-40")}><Avatar name={i.name} size={26} /></span>)}</span>}
+      </div>}
+      <ErrorNote>{error}</ErrorNote>
+      {cancel && <Modal title="Annuler cette réunion ?" onClose={() => setCancel(false)}><p className="mb-4 text-sm text-ink-muted">Le lien ne fonctionnera plus et les participants seront prévenus.</p><div className="flex justify-end gap-2"><button className="btn-soft" onClick={() => setCancel(false)}>Garder</button><button className="btn-danger" onClick={() => { setCancel(false); void act(() => api(`/meetings/${m.id}`, "DELETE")); }}>Annuler la réunion</button></div></Modal>}
+    </article>
+  );
+}
+
+export function ScheduleDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { me } = useApp(), { data: people = [] } = usePeople(), [picked, setPicked] = useState<string[]>([]), [error, setError] = useState(""), [busy, setBusy] = useState(false), [done, setDone] = useState<{ url: string; sent: number } | null>(null);
+  const soon = new Date(Date.now() + 3_600_000); soon.setMinutes(0, 0, 0);
+  const local = new Date(soon.getTime() - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  if (done) return <Modal title="Réunion planifiée" onClose={onClose}><p className="mb-3 text-sm">{done.sent ? `${done.sent} e-mail${done.sent > 1 ? "s" : ""} d'invitation envoyé${done.sent > 1 ? "s" : ""}. ` : ""}Partagez ce lien avec les participants externes :</p><input readOnly className="field" value={done.url} onFocus={(e) => e.target.select()} aria-label="Lien de la réunion" /><button className="btn-primary mt-4 w-full" onClick={onClose}>Terminé</button></Modal>;
+  return (
+    <Modal title="Planifier une réunion" onClose={onClose}>
+      <form className="space-y-4" onSubmit={async (e) => {
+        e.preventDefault(); setBusy(true); setError(""); const f = new FormData(e.currentTarget), s = (k: string) => String(f.get(k) ?? "");
+        try { const r = await api<{ meeting: MeetingDto; emailsSent: number }>("/meetings", "POST", { kind: "SCHEDULED", title: s("title"), description: s("description"), startAt: new Date(s("start")).toISOString(), durationMin: Number(s("duration")), inviteeIds: picked, guestEmails: s("guests").split(/[\s,;]+/).filter(Boolean), lobby: f.has("lobby") }); onDone(); setDone({ url: r.meeting.url, sent: r.emailsSent }); }
+        catch (err) { setError(err instanceof RangeError ? "Date invalide." : message(err)); setBusy(false); }
+      }}>
+        <Field label="Sujet"><input name="title" className="field" required maxLength={120} autoFocus /></Field>
+        <div className="grid grid-cols-[3fr_2fr] gap-3"><Field label="Date et heure"><input name="start" type="datetime-local" className="field" defaultValue={local} required /></Field><Field label="Durée"><select name="duration" className="field" defaultValue="30">{[15, 30, 45, 60, 90, 120].map((d) => <option key={d} value={d}>{d < 60 ? `${d} min` : `${Math.floor(d / 60)} h${d % 60 ? ` ${d % 60}` : ""}`}</option>)}</select></Field></div>
+        <p className="!mt-1.5 text-xs text-ink-muted">Heure de votre appareil ({Intl.DateTimeFormat().resolvedOptions().timeZone}).</p>
+        {people.length > 1 && <fieldset><legend className="mb-1.5 text-sm font-medium">Collègues</legend><div className="max-h-36 overflow-y-auto rounded-lg border border-line p-2">{people.filter((p) => p.id !== me.membershipId).map((p) => <label key={p.id} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted"><input type="checkbox" className="h-4 w-4" checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />{p.name}</label>)}</div></fieldset>}
+        <Field label="Invités externes (facultatif)" hint="Adresses e-mail séparées par des virgules. Aucun compte n'est nécessaire pour eux."><input name="guests" className="field" /></Field>
+        <Field label="Description (facultatif)"><textarea name="description" rows={2} className="field" maxLength={2000} /></Field>
+        <label className="flex items-center gap-3 text-sm"><input name="lobby" type="checkbox" defaultChecked className="h-4 w-4" />Salle d&apos;attente pour les invités externes</label>
+        <ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={busy}>Planifier</button>
+      </form>
+    </Modal>
+  );
+}
+
+export function MeetingsScreen() {
+  const [scope, setScope] = useState<"upcoming" | "past">("upcoming"), up = useMeetings(), past = useSWR<MeetingDto[]>(scope === "past" ? "/meetings?scope=past" : null, get), [plan, setPlan] = useState(false), [join, setJoin] = useState(false), instant = useInstant();
+  const cur = scope === "upcoming" ? up : past;
+  return (
+    <div className="mx-auto max-w-4xl space-y-5 p-4 md:p-8">
+      <div className="flex flex-wrap items-center gap-2"><h1 className="mr-auto font-display text-2xl font-bold">Réunions</h1><button className="btn-soft" onClick={() => setJoin(true)}><Link2 className="h-4 w-4" />Rejoindre</button><button className="btn-soft" onClick={() => setPlan(true)}><CalendarPlus className="h-4 w-4" />Planifier</button><button className="btn-primary" onClick={instant.start}><Video className="h-4 w-4" />Nouvelle réunion</button></div>
+      <ErrorNote>{instant.error}</ErrorNote>
+      <div className="flex gap-5 border-b border-line text-sm font-medium">{(["upcoming", "past"] as const).map((s) => <button key={s} aria-pressed={scope === s} onClick={() => setScope(s)} className={cn("-mb-px border-b-2 px-1 pb-2.5", scope === s ? "border-brand-500 text-link" : "border-transparent text-ink-muted")}>{s === "upcoming" ? "À venir" : "Passées"}</button>)}</div>
+      <div className="space-y-3">{cur.data?.map((m, i, a) => <div key={m.id}>{(i === 0 || dayLabel(a[i - 1]!.startAt) !== dayLabel(m.startAt)) && <h2 className="mb-2 mt-4 text-sm font-semibold first-letter:uppercase text-ink-muted">{dayLabel(m.startAt)}</h2>}<MeetingCard m={m} full onChange={() => void cur.mutate()} /></div>)}
+        {cur.data && !cur.data.length && <Empty icon={CalendarDays} title={scope === "upcoming" ? "Aucune réunion prévue" : "Aucune réunion passée"}>{scope === "upcoming" && "Planifiez la prochaine, ou lancez-en une tout de suite."}</Empty>}<ErrorNote>{cur.error && message(cur.error)}</ErrorNote></div>
+      {plan && <ScheduleDialog onClose={() => setPlan(false)} onDone={() => void up.mutate()} />}{join && <JoinDialog onClose={() => setJoin(false)} />}
+    </div>
+  );
+}
+
+export function HomeScreen() {
+  const { me } = useApp(), { data: meetings, mutate } = useMeetings(), { data: convs = [] } = useConversations(), { data: people } = usePeople(), instant = useInstant(), [join, setJoin] = useState(false), [plan, setPlan] = useState(false);
+  const unread = convs.filter((c) => c.unread > 0).slice(0, 5), next = (meetings ?? []).slice(0, 4), alone = people?.length === 1;
+  return (
+    <div className="mx-auto max-w-5xl space-y-8 p-4 md:p-8">
+      <div><h1 className="font-display text-3xl font-extrabold">Bonjour {me.user.name.split(" ")[0]},</h1><p className="mt-1 text-ink-muted">{next.length ? "Voici ce qui vous attend." : "Prêt pour vos échanges ?"}</p></div>
+      <div className="grid gap-3 sm:grid-cols-3"><button className="btn-primary py-4 text-base" onClick={instant.start}><Video className="h-5 w-5" />Nouvelle réunion</button><button className="btn border border-brand-400/50 bg-tint py-4 text-base text-link" onClick={() => setJoin(true)}><Link2 className="h-5 w-5" />Rejoindre</button><button className="btn-soft py-4 text-base" onClick={() => setPlan(true)}><CalendarPlus className="h-5 w-5" />Planifier</button></div>
+      <ErrorNote>{instant.error}</ErrorNote>
+      {alone && <div className="card flex flex-wrap items-center gap-4 p-5"><span className="grid h-11 w-11 place-items-center rounded-full bg-tint text-link"><Users className="h-5 w-5" /></span><div className="min-w-0 flex-1 basis-60"><p className="font-semibold">Invitez votre équipe</p><p className="text-sm text-ink-muted">Jigi prend vie dès que deux personnes s&apos;y retrouvent.</p></div><Link className="btn-primary" href="/contacts">Inviter</Link></div>}
+      <div className="grid gap-8 lg:grid-cols-[3fr_2fr]">
+        <section><div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-bold">Réunions à venir</h2><Link href="/reunions" className="text-sm font-medium text-link hover:underline">Voir tout</Link></div><div className="space-y-3">{next.map((m) => <MeetingCard key={m.id} m={m} onChange={() => void mutate()} />)}{meetings && !next.length && <div className="card"><Empty icon={CalendarDays} title="Rien de prévu">Vos prochaines réunions apparaîtront ici.</Empty></div>}</div></section>
+        <section><div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-bold">Messages non lus</h2><Link href="/messages" className="text-sm font-medium text-link hover:underline">Voir tout</Link></div><div className="card divide-y divide-line">{unread.map((c) => <Link key={c.id} href={`/messages/${c.id}`} className="flex items-center gap-3 p-3.5 text-sm hover:bg-surface-muted"><Avatar name={c.name} size={36} /><span className="min-w-0 flex-1 truncate font-semibold">{c.kind === "CHANNEL" && "#"}{c.name}</span><Badge n={c.unread} strong={c.mentions > 0 || c.kind === "DM"} /></Link>)}{!unread.length && <Empty icon={MessageCircle} title="Vous êtes à jour" />}</div></section>
+      </div>
+      {join && <JoinDialog onClose={() => setJoin(false)} />}{plan && <ScheduleDialog onClose={() => setPlan(false)} onDone={() => void mutate()} />}
+    </div>
+  );
+}

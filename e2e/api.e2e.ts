@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { before, describe, test } from "node:test";
+import { AccessToken } from "livekit-server-sdk";
+import { createHash } from "node:crypto";
+import { seal } from "../src/server/crypto";
+import { Client, PASSWORD, invited, owner } from "./client";
+
+let a: Client, m: Client, x: Client, general: string, mid: string, aid: string;
+before(async () => { [a, x] = await Promise.all([owner(), owner("Paul Autre", "Atelier Sahel")]); m = await invited(a, "Moussa Traoré"); general = (await a.ok("GET", "/conversations"))[0].id; mid = (await m.ok("GET", "/me")).membershipId; aid = (await a.ok("GET", "/me")).membershipId; });
+const msg = (body: string, clientId: string = randomUUID()) => ({ clientId, body });
+
+test("T01 — aucun accès croisé, même avec les identifiants exacts", async () => {
+  const { id } = await a.ok("POST", `/conversations/${general}/messages`, msg("secret de l'atelier"));
+  const { meeting } = await a.ok("POST", "/meetings", { kind: "SCHEDULED", title: "Privée", startAt: new Date(Date.now() + 9e6).toISOString() });
+  for (const [method, path, body] of [["GET", `/conversations/${general}/messages`], ["POST", `/conversations/${general}/messages`, msg("intrus")], ["POST", `/conversations/${general}/members`, {}], ["PATCH", `/messages/${id}`, { body: "x" }], ["DELETE", `/messages/${id}`], ["POST", `/messages/${id}/reactions`, { emoji: "👍" }], ["DELETE", `/meetings/${meeting.id}`], ["GET", `/meetings/${meeting.id}/ics`], ["POST", `/meetings/${meeting.id}/control`, { action: "end" }], ["PATCH", `/members/${mid}`, { role: "ADMIN" }], ["DELETE", `/members/${mid}`], ["POST", "/conversations", { kind: "DM", memberId: mid }]] as [string, string, unknown?][])
+    assert.equal((await x.call(method, path, body)).status, 404, `${method} ${path}`);
+  assert.equal((await x.ok("GET", "/search?q=secret")).messages.length, 0); assert.equal((await x.ok("GET", "/members")).length, 1);
+  assert.equal((await new Client().call("GET", "/members")).status, 401);
+  assert.equal((await x.call("POST", "/me/organization", { id: (await a.ok("GET", "/me")).org.id })).status, 404);
+});
+test("écriture depuis un autre site refusée (CSRF)", async () => { for (const origin of ["https://pirate.example", "null"]) { const r = await a.raw("/api/v1/me", { method: "PATCH", body: "{}", headers: { origin } }).catch(() => null); assert.ok(!r || r.status >= 400); } });
+test("T03 — renvoi simultané du même message : un seul enregistrement, ordre continu", async () => {
+  const p = msg("une seule fois"), r = await Promise.all(Array.from({ length: 6 }, () => a.ok("POST", `/conversations/${general}/messages`, p)));
+  assert.equal(new Set(r.map((y) => y.id)).size, 1);
+  await Promise.all(Array.from({ length: 10 }, (_, i) => (i % 2 ? a : m).ok("POST", `/conversations/${general}/messages`, msg(`n${i}`))));
+  const seqs = (await m.ok("GET", `/conversations/${general}/messages`)).messages.map((y: { seq: number }) => y.seq); assert.deepEqual(seqs, seqs.map((_: number, i: number) => seqs[0] + i));
+});
+test("curseur : éditions, suppressions et réactions sont rattrapées", async () => {
+  const s = await a.ok("POST", `/conversations/${general}/messages`, msg("brouillon")), { rev } = await m.ok("GET", `/conversations/${general}/messages`);
+  await a.ok("PATCH", `/messages/${s.id}`, { body: "corrigé" }); await m.ok("POST", `/messages/${s.id}/reactions`, { emoji: "🎉" });
+  assert.equal((await m.call("PATCH", `/messages/${s.id}`, { body: "x" })).status, 403); assert.equal((await m.call("DELETE", `/messages/${s.id}`)).status, 403);
+  const d = await m.ok("GET", `/conversations/${general}/messages?after=${rev}`); assert.equal(d.messages.length, 1); assert.equal(d.messages[0].body, "corrigé"); assert.equal(d.messages[0].reactions[0].by[0], mid);
+  await a.ok("DELETE", `/messages/${s.id}`); const e = await m.ok("GET", `/conversations/${general}/messages?after=${d.rev}`); assert.equal(e.messages[0].deleted, true); assert.equal(e.messages[0].body, "");
+});
+test("canal privé invisible aux non-membres, y compris par recherche et mention ; accès coupé au retrait", async () => {
+  const { id } = await a.ok("POST", "/conversations", { kind: "CHANNEL", name: "Direction 2027", visibility: "PRIVATE" });
+  await a.ok("POST", `/conversations/${id}/messages`, msg(`budget confidentiel @[Moussa Traoré](${mid})`));
+  const list = async () => (await m.ok("GET", "/conversations")) as { id: string; mentions: number }[];
+  assert.ok(!(await list()).some((c) => c.id === id)); assert.equal((await list()).reduce((n, c) => n + c.mentions, 0), 0); assert.equal((await m.ok("GET", "/search?q=confidentiel")).messages.length, 0); assert.equal((await m.call("GET", `/conversations/${id}/messages`)).status, 404);
+  await a.ok("POST", `/conversations/${id}/members`, { memberId: mid }); await a.ok("POST", `/conversations/${id}/messages`, msg(`bienvenue @[Moussa Traoré](${mid})`));
+  const c = (await list()).find((y) => y.id === id)!; assert.equal(c.mentions, 1);
+  assert.equal((await m.call("DELETE", `/conversations/${id}/members?memberId=${aid}`)).status, 403);
+  await a.ok("DELETE", `/conversations/${id}/members?memberId=${mid}`); assert.equal((await m.call("GET", `/conversations/${id}/messages`)).status, 404);
+  assert.equal((await a.call("POST", "/conversations", { kind: "CHANNEL", name: "direction-2027" })).status, 409);
+});
+test("discussion privée : illisible par le propriétaire de l'espace, unique par paire", async () => {
+  const n = await invited(a, "Fatou Diarra"), nid = (await n.ok("GET", "/me")).membershipId;
+  const [p, q] = await Promise.all([m.ok("POST", "/conversations", { kind: "DM", memberId: nid }), n.ok("POST", "/conversations", { kind: "DM", memberId: mid })]);
+  assert.equal(p.id, q.id); await m.ok("POST", `/conversations/${p.id}/messages`, msg("entre nous"));
+  assert.equal((await a.call("GET", `/conversations/${p.id}/messages`)).status, 404); assert.equal((await a.ok("GET", "/search?q=entre%20nous")).messages.length, 0);
+});
+describe("membres et rôles", () => {
+  test("un membre n'administre rien ; un administrateur ne touche pas au propriétaire", async () => {
+    for (const [me, p, b] of [["POST", "/invitations", { email: "a@b.test" }], ["PATCH", "/organization", { name: "Volé" }], ["PATCH", `/members/${aid}`, { role: "MEMBER" }], ["GET", "/invitations"]] as [string, string, unknown?][]) assert.equal((await m.call(me, p, b)).status, 403, p);
+    const ad = await invited(a, "Claire Admin", "ADMIN"); assert.equal((await ad.call("DELETE", `/members/${aid}`)).status, 403); assert.equal((await ad.call("POST", "/invitations", { email: "z@b.test", role: "ADMIN" })).status, 403);
+  });
+  test("invitation à usage unique, limite de l'offre et révocation immédiate", async () => {
+    const o = await owner(), e = `${randomUUID()}@exemple.test`, { url } = await o.ok("POST", "/invitations", { email: e }), token = url.split("/").pop(), body = { token, name: "Ibrahim", password: PASSWORD };
+    const r = await Promise.all([new Client(), new Client()].map(async (c) => ({ c, s: (await c.call("POST", "/invitations/accept", body)).status }))); assert.equal(r.filter((y) => y.s === 200).length, 1);
+    const w = r.find((y) => y.s === 200)!.c, wid = (await w.ok("GET", "/me")).membershipId;
+    for (const n of ["Un", "Deux", "Trois"]) await invited(o, `Membre ${n}`); assert.equal((await o.call("POST", "/invitations", { email: "six@exemple.test" })).status, 409);
+    await o.ok("DELETE", `/members/${wid}`); assert.equal((await w.call("GET", "/conversations")).status, 401); await o.ok("POST", "/invitations", { email: "six@exemple.test" });
+  });
+  test("transfert de propriété", async () => { const o = await owner(), n = await invited(o, "Yao Kouadio"), nid = (await n.ok("GET", "/me")).membershipId; await o.ok("PATCH", `/members/${nid}`, { role: "OWNER" }); assert.equal((await n.ok("GET", "/me")).role, "OWNER"); assert.equal((await o.ok("GET", "/me")).role, "ADMIN"); });
+});
+test("connexion : message identique et blocage après 10 essais", async () => {
+  const c = new Client(), o = await owner(); const r1 = await c.call("POST", "/auth/login", { email: "inconnu@exemple.test", password: "x" }), r2 = await c.call("POST", "/auth/login", { email: o.email, password: "x" }); assert.deepEqual([r1.status, r1.body.message], [r2.status, r2.body.message]);
+  for (let i = 0; i < 9; i++) await c.call("POST", "/auth/login", { email: o.email, password: "x" }); assert.equal((await c.call("POST", "/auth/login", { email: o.email, password: PASSWORD })).status, 429);
+});
+test("mobile : jeton porteur accepté, refusé en cookie", async () => {
+  const { token } = await new Client().ok("POST", "/auth/login", { email: m.email, password: PASSWORD, client: "mobile" }); assert.ok(token);
+  const r = await new Client().raw("/api/v1/me", { headers: { authorization: `Bearer ${token}` } }); assert.equal(r.status, 200);
+  const c = new Client(); c.jar.set("__Host-jigi_session", token); assert.equal((await c.call("GET", "/me")).status, 401);
+});
+describe("réunions", () => {
+  const hook = async (event: object, secret = process.env.LIVEKIT_API_SECRET!) => { const body = JSON.stringify(event), t = new AccessToken(process.env.LIVEKIT_API_KEY!, secret); t.sha256 = createHash("sha256").update(body).digest("base64"); return (await new Client().raw("/api/v1/webhooks/livekit", { method: "POST", body, headers: { authorization: await t.toJwt(), "content-type": "application/webhook+json" } })).status; };
+  test("T02 — invité : attente, admission, exclusion, retour impossible", async () => {
+    const { meeting } = await a.ok("POST", "/meetings", { kind: "INSTANT", title: "Client" }), g = new Client(), room = `/rooms/${meeting.code}`;
+    assert.equal((await g.call("POST", room, {})).status, 422); assert.deepEqual(await g.ok("POST", room, { name: "Cliente" }), { state: "waiting" }); assert.equal((await a.ok("POST", room, {})).state, "admitted");
+    const info = await a.ok("GET", room); assert.equal(info.waiting.length, 1); assert.equal((await g.ok("GET", room)).waiting.length, 0); assert.equal((await g.ok("GET", room)).meetingId, null);
+    assert.equal((await g.call("POST", `/meetings/${meeting.id}/control`, { action: "admit", attendeeId: info.waiting[0].id })).status, 401);
+    await a.ok("POST", `/meetings/${meeting.id}/control`, { action: "admit", attendeeId: info.waiting[0].id }); const j = await g.ok("POST", room, { name: "Cliente" }); assert.equal(j.state, "admitted");
+    const grant = JSON.parse(Buffer.from(j.token.split(".")[1], "base64url").toString()); assert.equal(grant.video.room.endsWith(meeting.id), true); assert.ok(!grant.video.roomAdmin && !grant.video.canPublishSources.includes("screen_share")); assert.ok(grant.exp - Date.now() / 1000 < 660);
+    assert.equal((await m.ok("POST", room, {})).state, "waiting", "un collègue non convié attend aussi");
+    await a.ok("POST", `/meetings/${meeting.id}/control`, { action: "remove", attendeeId: j.attendeeId }); assert.equal((await g.call("POST", room, { name: "Cliente" })).status, 403);
+    await a.ok("POST", `/meetings/${meeting.id}/control`, { action: "lock" }); assert.equal((await new Client().call("POST", room, { name: "Autre" })).status, 403);
+    await a.ok("POST", `/meetings/${meeting.id}/control`, { action: "end" }); assert.equal((await a.call("POST", room, {})).status, 410);
+    assert.equal((await new Client().call("GET", `/rooms/${"A".repeat(22)}`)).status, 404);
+  });
+  test("planification : même instant, trop tôt, réponse, annulation", async () => {
+    const startAt = "2030-06-01T09:00:00+02:00", { meeting } = await a.ok("POST", "/meetings", { kind: "SCHEDULED", title: "Comité", startAt, inviteeIds: [mid] }); assert.equal(meeting.startAt, "2030-06-01T07:00:00.000Z");
+    assert.equal((await m.call("POST", `/rooms/${meeting.code}`, {})).status, 425); await m.ok("POST", `/meetings/${meeting.id}/rsvp`, { response: "ACCEPTED" }); assert.equal((await a.ok("GET", "/meetings")).find((y: { id: string }) => y.id === meeting.id).invitees[0].response, "ACCEPTED");
+    assert.equal((await m.call("DELETE", `/meetings/${meeting.id}`)).status, 403); await a.ok("PATCH", `/meetings/${meeting.id}`, { startAt: "2030-06-02T07:00:00Z" }); assert.equal((await m.ok("GET", "/meetings")).find((y: { id: string }) => y.id === meeting.id).myResponse, "PENDING");
+    await a.ok("DELETE", `/meetings/${meeting.id}`); assert.equal((await m.call("POST", `/rooms/${meeting.code}`, {})).status, 410);
+    assert.equal((await a.call("POST", "/meetings", { kind: "SCHEDULED", startAt: "2020-01-01T00:00:00Z" })).status, 422);
+  });
+  test("deux appels lancés en même temps dans un canal : une seule salle", async () => { const r = await Promise.all([a, m].map((c) => c.ok("POST", "/meetings", { kind: "CALL", conversationId: general, audioOnly: true }))); assert.equal(r[0].meeting.id, r[1].meeting.id); await a.ok("POST", `/meetings/${r[0].meeting.id}/control`, { action: "end" }).catch(() => m.ok("POST", `/meetings/${r[0].meeting.id}/control`, { action: "end" })); });
+  test("T07 — quota : webhook falsifié refusé, rejoué sans doublon, nouvelle salle bloquée, réunion en cours intacte", async () => {
+    const o = await owner(), { org } = await o.ok("GET", "/me"), { meeting } = await o.ok("POST", "/meetings", { kind: "INSTANT" }), j = await o.ok("POST", `/rooms/${meeting.code}`, {}), now = Math.floor(Date.now() / 1000);
+    const left = { id: randomUUID(), event: "participant_left", createdAt: String(now), room: { name: `${org.id}_${meeting.id}`, sid: "RM_x" }, participant: { sid: `PA_${randomUUID()}`, identity: j.attendeeId, joinedAt: String(now - 150 * 60) } };
+    assert.equal(await hook(left, "mauvais-secret-mauvais-secret-mauvais"), 401); const used = async () => (await o.ok("GET", "/organization")).minutes.used; assert.equal(await used(), 0);
+    assert.equal(await hook(left), 200); assert.equal(await hook(left), 200); assert.equal(await hook({ ...left, id: randomUUID() }), 200); assert.equal(await used(), 150);
+    assert.equal((await o.ok("POST", `/rooms/${meeting.code}`, {})).state, "admitted"); const n = await o.ok("POST", "/meetings", { kind: "INSTANT" }); assert.equal((await o.call("POST", `/rooms/${n.meeting.code}`, {})).status, 402);
+  });
+});
+describe("entrée depuis Kudi", () => {
+  const secret = process.env.KUDI_SHARED_SECRET!;
+  const enter = async (c: Client, over: Record<string, unknown> = {}, opts: { state?: string; secret?: string } = {}) => {
+    const loc = (await c.raw("/kudi/demarrer")).headers.get("location")!, state = opts.state ?? new URL(loc).searchParams.get("state")!;
+    const pass = seal({ v: 1, jti: randomUUID(), state, exp: Math.floor(Date.now() / 1000) + 60, plan: "PREMIUM", option: false, maxUsers: 25, ...over }, opts.secret ?? secret), url = `/kudi/retour?passe=${pass}`;
+    return { url, to: new URL((await c.raw(url)).headers.get("location")!) };
+  };
+  const tenant = { id: randomUUID(), name: "Sahel Négoce" }, boss = { id: randomUUID(), email: `${randomUUID()}@exemple.test`, name: "Direction Sahel", admin: true }, staff = { id: randomUUID(), email: `${randomUUID()}@exemple.test`, name: "Employé Sahel", admin: false };
+  test("activation par l'administrateur, puis entrée d'un employé avec l'offre Kudi", async () => {
+    const e = new Client(); assert.equal((await enter(e, { tenant, user: staff })).to.searchParams.get("kudi"), "not_activated");
+    const b = new Client(); assert.equal((await enter(b, { tenant, user: boss })).to.pathname, "/kudi/activer"); await b.ok("POST", "/kudi/activate"); const me = await b.ok("GET", "/me"); assert.deepEqual([me.org.name, me.org.plan, me.role, me.org.kudi], ["Sahel Négoce", "BUSINESS", "OWNER", true]);
+    assert.equal((await enter(e, { tenant, user: staff })).to.pathname, "/"); const s = await e.ok("GET", "/me"); assert.deepEqual([s.org.id, s.role], [me.org.id, "MEMBER"]);
+    await b.ok("DELETE", `/members/${s.membershipId}`); assert.equal((await enter(new Client(), { tenant, user: staff })).to.searchParams.get("kudi"), "revoked");
+  });
+  test("laissez-passer rejoué, expiré, mal signé ou d'un autre navigateur : refusé", async () => {
+    const c = new Client(), t = { tenant: { id: randomUUID(), name: "X" }, user: { ...boss, id: randomUUID(), email: `${randomUUID()}@exemple.test` } }; const r = await enter(c, t); assert.equal(r.to.pathname, "/kudi/activer"); assert.equal(new URL((await c.raw(r.url)).headers.get("location")!).searchParams.get("kudi"), "expire");
+    assert.equal((await enter(c, { ...t, exp: 1 })).to.searchParams.get("kudi"), "expire"); assert.equal((await enter(c, t, { secret: "z".repeat(40) })).to.searchParams.get("kudi"), "expire"); assert.equal((await enter(c, t, { state: "a".repeat(43) })).to.searchParams.get("kudi"), "expire");
+  });
+  test("même adresse e-mail : aucun rattachement sans être connecté au compte Jigi", async () => { const o = await owner(), u = { ...boss, id: randomUUID(), email: o.email }, t = { tenant: { id: randomUUID(), name: "Y" }, user: u }; const c = new Client(); await enter(c, t); assert.equal((await c.call("POST", "/kudi/activate")).status, 409); await enter(o, t); await o.ok("POST", "/kudi/activate"); assert.equal((await o.ok("GET", "/me")).orgs.length, 2); });
+});

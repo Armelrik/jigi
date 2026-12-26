@@ -1,0 +1,28 @@
+/** Contrat de l'API /api/v1, partagé avec l'application mobile (mobile/src/types.ts en est la copie utile). */
+export type PresenceStatus = "online" | "busy" | "dnd" | "offline";
+export interface Person { id: string; name: string; title: string | null; role: "OWNER" | "ADMIN" | "MANAGER" | "MEMBER"; email: string; presence: PresenceStatus }
+export interface ConversationDto {
+  id: string; kind: "CHANNEL" | "DM"; name: string; topic: string | null; visibility: "PUBLIC" | "PRIVATE"; joined: boolean;
+  unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean;
+}
+export interface MessageDto {
+  id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL"; body: string;
+  createdAt: string; edited: boolean; deleted: boolean; replyTo: { id: string; name: string; excerpt: string } | null;
+  reactions: { emoji: string; by: string[] }[]; call: { code: string; live: boolean; audioOnly: boolean } | null;
+}
+export interface MessagePage { messages: MessageDto[]; rev: number; hasMore: boolean }
+export interface MeetingDto {
+  id: string; title: string; description: string | null; kind: "INSTANT" | "SCHEDULED" | "CALL"; state: "SCHEDULED" | "LIVE" | "ENDED" | "CANCELED";
+  code: string; url: string; startAt: string; endedAt: string | null; durationMin: number; lobby: boolean; isHost: boolean; hostName: string;
+  invitees: { id: string; name: string; response: "PENDING" | "ACCEPTED" | "DECLINED" | "TENTATIVE" }[]; myResponse: string | null;
+}
+export interface RoomInfo {
+  title: string; org: string; hostName: string; state: MeetingDto["state"]; startAt: string; kind: MeetingDto["kind"]; audioOnly: boolean;
+  me: { memberName: string | null; attendee: "WAITING" | "ADMITTED" | "DENIED" | "REMOVED" | null; isHost: boolean };
+  meetingId: string | null; locked: boolean; lobby: boolean; endsAt: string | null; waiting: { id: string; name: string; guest: boolean }[]; mediaReady: boolean;
+}
+export type JoinResult = { state: "waiting" } | { state: "admitted"; url: string; token: string; attendeeId: string };
+export interface MeDto {
+  user: { id: string; name: string; email: string; emailVerified: boolean }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
+  org: { id: string; name: string; plan: string; timezone: string; kudi: boolean }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null;
+}

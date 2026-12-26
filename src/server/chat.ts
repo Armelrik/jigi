@@ -1,0 +1,163 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { mentionedIds, plainText } from "@/domain/text";
+import type { ConversationDto, MessageDto, MessagePage } from "@/lib/types";
+import type { Conversation, Prisma } from "@/generated/prisma/client";
+import type { Tx } from "./db";
+import { ApiError, forbidden, notFound } from "./http";
+import { memberChannel, publish } from "./realtime";
+import type { AppSession } from "./session";
+
+const PAGE = 50;
+
+/** Conversation accessible : membre, ou canal public. Sinon 404, sans révéler son existence. */
+export async function access(tx: Tx, s: AppSession, id: string) {
+  const c = await tx.conversation.findUnique({ where: { id }, include: { members: { where: { membershipId: s.membershipId } } } });
+  if (!c || (!c.members[0] && !(c.kind === "CHANNEL" && c.visibility === "PUBLIC"))) throw notFound("Conversation");
+  return { conv: c as Conversation, member: c.members[0] ?? null };
+}
+export const canManageConversation = (s: AppSession, c: Conversation) => c.kind === "CHANNEL" && (c.createdBy === s.membershipId || s.role === "OWNER" || s.role === "ADMIN");
+
+export async function listConversations(tx: Tx, s: AppSession): Promise<ConversationDto[]> {
+  const rows = await tx.conversation.findMany({
+    where: { OR: [{ members: { some: { membershipId: s.membershipId } } }, { kind: "CHANNEL", visibility: "PUBLIC" }] },
+    include: { members: { include: { membership: { select: { user: { select: { displayName: true } } } } } } }, orderBy: { updatedAt: "desc" },
+  });
+  const mentions = await tx.$queryRaw<{ id: string; n: number }[]>`
+    SELECT m.conversation_id AS id, count(*)::int AS n FROM mentions x JOIN messages m ON m.id = x.message_id
+      JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.membership_id = x.membership_id
+     WHERE x.membership_id = ${s.membershipId}::uuid AND m.seq > cm.last_read_seq AND m.deleted_at IS NULL GROUP BY 1`;
+  const count = new Map(mentions.map((m) => [m.id, m.n]));
+  return rows.map((c) => {
+    const me = c.members.find((m) => m.membershipId === s.membershipId);
+    const other = c.members.find((m) => m.membershipId !== s.membershipId) ?? me;
+    return {
+      id: c.id, kind: c.kind, name: c.kind === "DM" ? other?.membership.user.displayName ?? "Discussion" : c.name!, topic: c.topic, visibility: c.visibility, joined: !!me,
+      unread: me ? Math.max(0, c.lastSeq - me.lastReadSeq) : 0, mentions: count.get(c.id) ?? 0, memberIds: c.members.map((m) => m.membershipId), updatedAt: c.updatedAt.toISOString(), canManage: canManageConversation(s, c),
+    };
+  });
+}
+
+const include = {
+  sender: { select: { user: { select: { displayName: true } } } }, reactions: true,
+  replyTo: { include: { sender: { select: { user: { select: { displayName: true } } } } } },
+} satisfies Prisma.MessageInclude;
+type Row = Prisma.MessageGetPayload<{ include: typeof include }>;
+
+async function toDto(tx: Tx, rows: Row[]): Promise<MessageDto[]> {
+  const ids = rows.flatMap((r) => (r.meetingId ? [r.meetingId] : []));
+  const calls = new Map(ids.length ? (await tx.meeting.findMany({ where: { id: { in: ids } } })).map((m) => [m.id, m]) : []);
+  return rows.map((r) => {
+    const call = r.meetingId ? calls.get(r.meetingId) : undefined;
+    const by = new Map<string, string[]>();
+    for (const x of r.reactions) by.set(x.emoji, [...(by.get(x.emoji) ?? []), x.membershipId]);
+    return {
+      id: r.id, clientId: r.clientId, seq: r.seq, rev: r.rev, senderId: r.senderId, senderName: r.sender.user.displayName, kind: r.kind, body: r.deletedAt ? "" : r.body,
+      createdAt: r.createdAt.toISOString(), edited: !!r.editedAt, deleted: !!r.deletedAt,
+      replyTo: r.replyTo ? { id: r.replyTo.id, name: r.replyTo.sender.user.displayName, excerpt: r.replyTo.deletedAt ? "Message supprimé" : plainText(r.replyTo.body).slice(0, 120) } : null,
+      reactions: r.deletedAt ? [] : [...by].map(([emoji, who]) => ({ emoji, by: who })),
+      call: call ? { code: call.code, live: call.state === "LIVE" || call.state === "SCHEDULED", audioOnly: call.audioOnly } : null,
+    };
+  });
+}
+
+/** Dernière page, page plus ancienne (`before` : numéro) ou changements depuis un curseur (`after` : révision). */
+export async function readMessages(tx: Tx, s: AppSession, id: string, q: { before?: number; after?: number }): Promise<MessagePage> {
+  const { conv } = await access(tx, s, id);
+  if (q.after !== undefined) {
+    const rows = await tx.message.findMany({ where: { conversationId: id, rev: { gt: q.after } }, include, orderBy: { rev: "asc" }, take: 200 });
+    return { messages: await toDto(tx, rows), rev: rows.length === 200 ? rows[199]!.rev : conv.rev, hasMore: rows.length === 200 };
+  }
+  const rows = await tx.message.findMany({ where: { conversationId: id, ...(q.before ? { seq: { lt: q.before } } : {}) }, include, orderBy: { seq: "desc" }, take: PAGE + 1 });
+  return { messages: await toDto(tx, rows.slice(0, PAGE).reverse()), rev: conv.rev, hasMore: rows.length > PAGE };
+}
+
+async function notify(tx: Tx, s: AppSession, id: string, version: number) {
+  const members = await tx.conversationMember.findMany({ where: { conversationId: id }, select: { membershipId: true } });
+  publish(members.map((m) => memberChannel(s.tenantId, m.membershipId)), { tenantId: s.tenantId, type: "message.changed", entityId: id, version });
+}
+
+export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { clientId: string; body: string; replyToId?: string; meetingId?: string }): Promise<MessageDto> {
+  const { member } = await access(tx, s, id);
+  // Verrou de la conversation : numérotation continue et renvoi simultané sans doublon.
+  await tx.$queryRaw`SELECT id FROM conversations WHERE id = ${id}::uuid FOR UPDATE`;
+  const again = await tx.message.findUnique({ where: { conversationId_clientId: { conversationId: id, clientId: p.clientId } }, include });
+  if (again) {
+    if (again.senderId !== s.membershipId) throw new ApiError(409, "conflict", "Identifiant de message déjà utilisé.");
+    return (await toDto(tx, [again]))[0]!;
+  }
+  if (p.replyToId && !(await tx.message.findFirst({ where: { id: p.replyToId, conversationId: id } }))) throw notFound("Message d'origine");
+  const c = await tx.conversation.update({ where: { id }, data: { lastSeq: { increment: 1 }, rev: { increment: 1 }, updatedAt: new Date() } });
+  const row = await tx.message.create({ data: { tenantId: s.tenantId, conversationId: id, senderId: s.membershipId, kind: p.meetingId ? "CALL" : "TEXT", body: p.body, clientId: p.clientId, seq: c.lastSeq, rev: c.rev, replyToId: p.replyToId, meetingId: p.meetingId } });
+  if (member) await tx.conversationMember.update({ where: { conversationId_membershipId: { conversationId: id, membershipId: s.membershipId } }, data: { lastReadSeq: c.lastSeq } });
+  else await tx.conversationMember.create({ data: { tenantId: s.tenantId, conversationId: id, membershipId: s.membershipId, lastReadSeq: c.lastSeq } });
+  await saveMentions(tx, s, id, row.id, p.body);
+  await notify(tx, s, id, c.rev);
+  return (await toDto(tx, [await tx.message.findUniqueOrThrow({ where: { id: row.id }, include })]))[0]!;
+}
+
+/** Une mention n'avertit que les membres de la conversation : elle ne révèle jamais un canal privé. */
+async function saveMentions(tx: Tx, s: AppSession, conversationId: string, messageId: string, body: string) {
+  const ids = mentionedIds(body).filter((i) => i !== s.membershipId);
+  if (!ids.length) return;
+  const members = await tx.conversationMember.findMany({ where: { conversationId, membershipId: { in: ids } }, select: { membershipId: true } });
+  await tx.mention.createMany({ data: members.map((m) => ({ tenantId: s.tenantId, messageId, membershipId: m.membershipId })), skipDuplicates: true });
+}
+
+async function touch(tx: Tx, s: AppSession, conversationId: string, messageId: string, data: Prisma.MessageUpdateInput = {}) {
+  const c = await tx.conversation.update({ where: { id: conversationId }, data: { rev: { increment: 1 } } });
+  await tx.message.update({ where: { id: messageId }, data: { ...data, rev: c.rev } });
+  await notify(tx, s, conversationId, c.rev);
+}
+async function visibleMessage(tx: Tx, s: AppSession, id: string) {
+  const m = await tx.message.findUnique({ where: { id } });
+  if (!m || m.deletedAt) throw notFound("Message");
+  const { conv } = await access(tx, s, m.conversationId).catch(() => { throw notFound("Message"); });
+  return { m, conv };
+}
+export async function editMessage(tx: Tx, s: AppSession, id: string, body: string) {
+  const { m } = await visibleMessage(tx, s, id);
+  if (m.senderId !== s.membershipId || m.kind !== "TEXT") throw forbidden("Vous ne pouvez modifier que vos messages.");
+  await touch(tx, s, m.conversationId, id, { body, editedAt: new Date() });
+  await saveMentions(tx, s, m.conversationId, id, body);
+}
+export async function deleteMessage(tx: Tx, s: AppSession, id: string) {
+  const { m, conv } = await visibleMessage(tx, s, id);
+  if (m.senderId !== s.membershipId && !canManageConversation(s, conv)) throw forbidden("Vous ne pouvez supprimer que vos messages.");
+  await touch(tx, s, m.conversationId, id, { body: "", deletedAt: new Date() });
+  return m.senderId !== s.membershipId;
+}
+export async function react(tx: Tx, s: AppSession, id: string, emoji: string) {
+  const { m } = await visibleMessage(tx, s, id);
+  const key = { messageId: id, membershipId: s.membershipId, emoji };
+  const { count } = await tx.reaction.deleteMany({ where: key });
+  if (!count) await tx.reaction.create({ data: { ...key, tenantId: s.tenantId } });
+  await touch(tx, s, m.conversationId, id);
+}
+/** Rafraîchit la carte d'appel affichée dans la conversation. */
+export async function refreshCall(tx: Tx, tenantId: string, meetingId: string) {
+  const m = await tx.message.findFirst({ where: { meetingId } });
+  if (m) await touch(tx, { tenantId } as AppSession, m.conversationId, m.id);
+}
+
+export async function openDm(tx: Tx, s: AppSession, otherId: string): Promise<string> {
+  if (!(await tx.membership.findFirst({ where: { id: otherId, status: "ACTIVE" } }))) throw notFound("Membre");
+  const ids = [...new Set([s.membershipId, otherId])].sort();
+  const dmKey = ids.join(":");
+  await tx.conversation.createMany({ data: [{ id: randomUUID(), tenantId: s.tenantId, kind: "DM", visibility: "PRIVATE", dmKey, createdBy: s.membershipId }], skipDuplicates: true });
+  const c = await tx.conversation.findUniqueOrThrow({ where: { tenantId_dmKey: { tenantId: s.tenantId, dmKey } } });
+  await tx.conversationMember.createMany({ data: ids.map((membershipId) => ({ tenantId: s.tenantId, conversationId: c.id, membershipId })), skipDuplicates: true });
+  return c.id;
+}
+
+/** Recherche limitée aux conversations accessibles. */
+export async function search(tx: Tx, s: AppSession, q: string) {
+  const rows = await tx.$queryRaw<{ id: string; conversation_id: string; body: string; created_at: Date; sender: string; kind: string; name: string | null }[]>`
+    SELECT m.id, m.conversation_id, m.body, m.created_at, u.display_name AS sender, c.kind::text AS kind, c.name
+      FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN memberships ms ON ms.id = m.sender_id JOIN users u ON u.id = ms.user_id
+     WHERE m.deleted_at IS NULL AND m.kind = 'TEXT'
+       AND (to_tsvector('simple', m.body) @@ plainto_tsquery('simple', ${q}) OR m.body ILIKE ${`%${q.replace(/[\\%_]/g, "\\$&")}%`})
+       AND ((c.kind = 'CHANNEL' AND c.visibility = 'PUBLIC') OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = c.id AND cm.membership_id = ${s.membershipId}::uuid))
+     ORDER BY m.created_at DESC LIMIT 20`;
+  return rows.map((r) => ({ id: r.id, conversationId: r.conversation_id, excerpt: plainText(r.body).slice(0, 160), createdAt: r.created_at.toISOString(), sender: r.sender, where: r.kind === "DM" ? "Discussion privée" : `#${r.name}` }));
+}

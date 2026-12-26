@@ -1,0 +1,24 @@
+import { z } from "zod";
+import type { MeDto } from "@/lib/types";
+import { Name } from "@/lib/schemas";
+import { listConversations } from "@/server/chat";
+import { db, withTenant, withUser } from "@/server/db";
+import { kudiConfig } from "@/server/env";
+import { authed } from "@/server/http";
+
+export const GET = authed(async ({ s }): Promise<MeDto> => {
+  const [orgs, convs] = await Promise.all([
+    withUser(s.userId, (tx) => tx.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })),
+    withTenant(s.tenantId, (tx) => listConversations(tx, s)),
+  ]);
+  return {
+    user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
+    org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked }, orgs,
+    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null,
+  };
+});
+export const PATCH = authed(async ({ s, read }) => {
+  const b = await read(z.object({ name: Name("votre nom").optional(), title: z.string().trim().max(80).optional(), presence: z.enum(["AUTO", "BUSY", "DND"]).optional() }));
+  if (b.name) await db().user.update({ where: { id: s.userId }, data: { displayName: b.name } });
+  await withTenant(s.tenantId, (tx) => tx.membership.update({ where: { id: s.membershipId }, data: { title: b.title, presence: b.presence } }));
+});

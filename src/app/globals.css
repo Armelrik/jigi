@@ -1,0 +1,27 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Charte commune avec Kudi : bleu nuit, bleu vif, vert ; le jaune est l'accent propre à Jigi. */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Montserrat Variable", "Inter Variable", sans-serif;
+  --color-navy-950: #070b16; --color-navy-900: #0b1020; --color-navy-800: #121a30; --color-navy-700: #1b2541; --color-navy-600: #26324f;
+  --color-brand-50: #eaf2ff; --color-brand-100: #d5e3ff; --color-brand-400: #5b8cff; --color-brand-500: #2d6bff; --color-brand-600: #1f56e0; --color-brand-700: #1844b3;
+  --color-accent-400: #2ee09c; --color-accent-500: #00c781; --color-accent-600: #008a58; --color-sun-400: #ffc53d;
+  --color-surface: var(--surface); --color-surface-muted: var(--surface-muted); --color-canvas: var(--canvas); --color-line: var(--line); --color-ink: var(--ink); --color-ink-muted: var(--ink-muted); --color-link: var(--link); --color-tint: var(--tint);
+}
+:root { --canvas: #f3f7ff; --surface: #ffffff; --surface-muted: #f2f5fb; --line: #e3e9f4; --ink: #0b1020; --ink-muted: #5d6882; --link: #1f56e0; --tint: #e4edff; color-scheme: light; }
+.dark { --canvas: #0b1020; --surface: #121a30; --surface-muted: #1a2440; --line: #26324f; --ink: #eef2fb; --ink-muted: #9aa6c2; --link: #8fb0ff; --tint: #1b2f63; color-scheme: dark; }
+
+html, body { background: var(--canvas); color: var(--ink); }
+button:not(:disabled) { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-brand-400); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+@utility field { @apply w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-base text-ink outline-none transition placeholder:text-ink-muted focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 md:text-sm; }
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50; }
+@utility btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-brand-500 text-white hover:bg-brand-600; }
+@utility btn-soft { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border border-line bg-surface text-ink hover:bg-surface-muted; }
+@utility btn-danger { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-red-600 text-white hover:bg-red-700; }
+@utility icon-btn { @apply grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-muted transition hover:bg-surface-muted hover:text-ink disabled:opacity-40; }
+@utility card { @apply rounded-xl border border-line bg-surface; }
