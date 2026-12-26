@@ -77,7 +77,7 @@ export async function createMeeting(s: AppSession, p: MeetingInput) {
       const live = await tx.meeting.findFirst({ where: { conversationId: conv.id, kind: "CALL", state: { in: ["SCHEDULED", "LIVE"] }, startAt: { gte: new Date(Date.now() - 12 * 3_600_000) } }, include });
       if (live) return { dto: (await toDto(tx, s, [live]))[0]!, mails: [], more: 0 };
       ids = (await tx.conversationMember.findMany({ where: { conversationId: conv.id, NOT: { membershipId: s.membershipId } } })).map((m) => m.membershipId);
-      p = { ...p, title: conv.kind === "DM" ? "Appel" : `Appel · #${conv.name}` };
+      p = { ...p, title: conv.kind === "DM" || !conv.name ? "Appel" : conv.kind === "GROUP" ? `Appel · ${conv.name}` : `Appel · #${conv.name}` };
     }
     if (p.teamId) ids = [...new Set([...ids, ...(await teamMembers(tx, s, p.teamId))])].filter((i) => i !== s.membershipId);
     const valid = await tx.membership.findMany({ where: { id: { in: ids }, status: "ACTIVE" }, select: { id: true } });

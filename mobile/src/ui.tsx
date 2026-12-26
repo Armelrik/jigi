@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View, useColorScheme, type PressableProps, type TextProps } from "react-native";
 
 const LIGHT = { canvas: "#F3F7FF", surface: "#FFFFFF", muted: "#F2F5FB", line: "#E3E9F4", ink: "#0B1020", soft: "#5D6882", link: "#1F56E0", tint: "#E4EDFF" };
@@ -17,6 +18,7 @@ export function Avatar({ name, size = 44, online }: { name: string; size?: numbe
   const w = name.trim().split(/\s+/), txt = ((w[0]?.[0] ?? "?") + (w.length > 1 ? w[w.length - 1]![0] : "")).toUpperCase(), h = [...name].reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 0);
   return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: COLORS[h % COLORS.length], alignItems: "center", justifyContent: "center" }}><Text style={{ color: "#fff", fontWeight: "700", fontSize: size * 0.36 }}>{txt}</Text>{online && <View style={[s.dot, { width: size * 0.3, height: size * 0.3, borderRadius: size }]} />}</View>;
 }
+export function GroupIcon({ size = 44 }: { size?: number }) { const c = useColors(); return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}><Ionicons name="people" size={size * 0.5} color={c.link} /></View>; }
 export function Notice({ children }: { children: React.ReactNode }) { return children ? <View accessibilityRole="alert" style={s.notice}><Text style={{ color: "#7C2D12" }}>{children}</Text></View> : null; }
 const s = StyleSheet.create({
   btn: { minHeight: 50, borderRadius: 12, alignItems: "center", justifyContent: "center", paddingHorizontal: 18 },

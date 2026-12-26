@@ -6,6 +6,7 @@ import { PLANS } from "@/domain/plans";
 import type { FileDto, SharedFileDto } from "@/lib/types";
 import { access } from "./chat";
 import { withTenant, type Tx } from "./db";
+import { translator } from "./i18n";
 import { ApiError, forbidden, notFound } from "./http";
 import type { AppSession } from "./session";
 import { downloadUrl, objectKey, removeObject, storageConfig, storedSize, uploadUrl } from "./storage";
@@ -109,5 +110,5 @@ export async function listFiles(tx: Tx, s: AppSession, p: { q: string; kind?: "i
     },
     include: { uploader: { include: { user: { select: { displayName: true } } } }, conversation: { include: { members: { where: { membershipId: { not: s.membershipId } }, take: 1, include: { membership: { include: { user: { select: { displayName: true } } } } } } } } }, orderBy: { createdAt: "desc" }, take: PAGE + 1,
   });
-  return { more: rows.length > PAGE, files: rows.slice(0, PAGE).map((f) => ({ ...fileDto(f), folderId: f.folderId, by: f.uploader.user.displayName, at: f.createdAt.toISOString(), conversationId: f.conversationId, where: f.conversation.kind === "DM" ? f.conversation.members[0]?.membership.user.displayName ?? "Discussion" : `#${f.conversation.name}` })) };
+  return { more: rows.length > PAGE, files: rows.slice(0, PAGE).map((f) => ({ ...fileDto(f), folderId: f.folderId, by: f.uploader.user.displayName, at: f.createdAt.toISOString(), conversationId: f.conversationId, where: f.conversation.kind === "DM" ? f.conversation.members[0]?.membership.user.displayName ?? "Discussion" : f.conversation.kind === "GROUP" ? f.conversation.name ?? translator(s.locale).t("Groupe") : `#${f.conversation.name}` })) };
 }

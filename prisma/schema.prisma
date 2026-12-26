@@ -64,6 +64,7 @@ enum Plan {
 enum ConversationKind {
   CHANNEL
   DM
+  GROUP
 }
 
 enum Visibility {

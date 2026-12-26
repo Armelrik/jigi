@@ -46,6 +46,11 @@ test("mention et message privé non lus : un e-mail groupé, sans le texte, une 
   // Même deux heures plus tard, un message déjà signalé ne l'est pas de nouveau.
   await as(org, (tx) => tx.$executeRaw`UPDATE memberships SET mailed_at = now() - interval '3 hours'`); await wait(60_000); await age(org, 200); const n = mails.length; await poke(a); assert.equal(mails.length, n);
 });
+test("groupe : message non lu signalé avec le nom du groupe", async () => {
+  const { a, p: [m, q], org, ids } = await team(); await q!.ok("PATCH", "/me", { locale: "en" });
+  for (const name of ["Projet", undefined]) { const { id } = await a.ok("POST", "/conversations", { kind: "GROUP", name, memberIds: [ids.get("Mention Test"), ids.get("Prive Test")] }); await a.ok("POST", `/conversations/${id}/messages`, msg("secret 4242")); }
+  await age(org, 45); await poke(a); assert.match(to(m!)[0]!.textContent, /Awa Koné : message dans le groupe Projet/); assert.match(to(m!)[0]!.textContent, /Awa Koné : message dans un groupe/); assert.match(to(q!)[0]!.textContent, /Awa Koné: message in the group Projet/);
+});
 /** Appel au serveur dont les e-mails sont actifs. */
 const on = async (c: Client, method: string, path: string, body?: unknown) => { const r = await c.raw(`${WITH}/api/v1${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) }); assert.equal(r.status, 200, `${method} ${path}`); return r.json(); };
 const away = (org: string) => as(org, (tx) => tx.$executeRaw`UPDATE memberships SET last_seen_at = now() - interval '1 hour'`);

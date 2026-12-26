@@ -3,7 +3,7 @@ import type { Minutes, Segment } from "../domain/minutes";
 export type PresenceStatus = "online" | "busy" | "dnd" | "offline";
 export interface Person { id: string; name: string; title: string | null; role: "OWNER" | "ADMIN" | "MANAGER" | "MEMBER"; email: string; presence: PresenceStatus }
 export interface ConversationDto {
-  id: string; kind: "CHANNEL" | "DM"; name: string; topic: string | null; visibility: "PUBLIC" | "PRIVATE"; joined: boolean;
+  id: string; kind: "CHANNEL" | "DM" | "GROUP"; name: string; /** Groupe : nom choisi, sinon null. */ customName: string | null; topic: string | null; visibility: "PUBLIC" | "PRIVATE"; joined: boolean;
   unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean; teamId: string | null;
 }
 export interface TeamDto { id: string; name: string; description: string | null; mine: boolean; canManage: boolean; members: { id: string; name: string; lead: boolean }[] }

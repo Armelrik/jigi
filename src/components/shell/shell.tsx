@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bell, CalendarDays, Check, ChevronDown, ClipboardCheck, ExternalLink, FolderOpen, Hash, Home, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Phone, Search, Settings, Sun, Users, UsersRound, Video, X } from "lucide-react";
 import { Logo } from "@/components/logo";
-import { Avatar, Badge, PRESENCE } from "@/components/ui";
+import { Avatar, Badge, GroupIcon, PRESENCE } from "@/components/ui";
 import { ROLE_LABEL } from "@/domain/roles";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -35,7 +35,7 @@ function useDismiss(open: boolean, close: () => void) {
 
 function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const path = usePathname(), { me } = useApp(), { data: convs = [] } = useConversations(), { data: dailies = [] } = useDailies(), due = dailies.filter((d) => d.today && !d.today.mine).length;
-  const unread = convs.reduce((n, c) => n + c.unread, 0), mentions = convs.some((c) => c.mentions > 0 || (c.kind === "DM" && c.unread > 0));
+  const unread = convs.reduce((n, c) => n + c.unread, 0), mentions = convs.some((c) => c.mentions > 0 || (c.kind !== "CHANNEL" && c.unread > 0));
   return (<>
     {open && <div className="fixed inset-0 z-30 bg-navy-950/60 lg:hidden" onClick={onClose} />}
     <aside className={cn("fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col bg-navy-900 text-slate-200 transition-transform lg:visible lg:translate-x-0", open ? "translate-x-0" : "invisible -translate-x-full")}>
@@ -110,7 +110,7 @@ function Notifications() {
       {open && (
         <div className="absolute right-0 top-12 z-30 max-h-[70vh] w-[min(88vw,340px)] overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-xl">
           {pending.map((m) => <Link key={m.id} href="/reunions" onClick={() => setOpen(false)} className="flex gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-surface-muted"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-link" /><span><b className="font-semibold">{m.title}</b><span className="block text-xs text-ink-muted">{range(m.startAt, m.durationMin)}{" "}{t("· réponse attendue")}</span></span></Link>)}
-          {unread.map((c) => <Link key={c.id} href={`/messages/${c.id}`} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-surface-muted">{c.kind === "DM" ? <Avatar name={c.name} size={24} /> : <Hash className="h-4 w-4 text-link" />}<span className="flex-1 truncate font-semibold">{c.name}</span><span className="text-xs text-ink-muted">{c.unread > 1 ? t`${c.unread} non lus` : t("1 non lu")}</span></Link>)}
+          {unread.map((c) => <Link key={c.id} href={`/messages/${c.id}`} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-surface-muted">{c.kind === "DM" ? <Avatar name={c.name} size={24} /> : c.kind === "GROUP" ? <GroupIcon size={24} /> : <Hash className="h-4 w-4 text-link" />}<span className="flex-1 truncate font-semibold">{c.name}</span><span className="text-xs text-ink-muted">{c.unread > 1 ? t`${c.unread} non lus` : t("1 non lu")}</span></Link>)}
           {!n && <p className="px-3 py-6 text-center text-sm text-ink-muted">{t("Vous êtes à jour.")}</p>}
         </div>
       )}

@@ -1,11 +1,12 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mentionedIds, plainText } from "@/domain/text";
+import { groupTitle, mentionedIds, plainText } from "@/domain/text";
 import type { ConversationDto, MessageDto, MessagePage } from "@/lib/types";
 import type { Conversation, Prisma } from "@/generated/prisma/client";
 import type { Tx } from "./db";
 import { attachFiles, fileDto, sweepLater } from "./files";
 import { ApiError, forbidden, notFound } from "./http";
+import { translator } from "./i18n";
 import { cancelMissedMessage, scheduleMissed } from "./missed";
 import { pushMessage } from "./push";
 import { memberChannel, publish } from "./realtime";
@@ -19,6 +20,8 @@ export async function access(tx: Tx, s: AppSession, id: string) {
   if (!c || (!c.members[0] && !(c.kind === "CHANNEL" && c.visibility === "PUBLIC"))) throw notFound("Conversation");
   return { conv: c as Conversation, member: c.members[0] ?? null };
 }
+/** Groupe : la personne qui l'a créé et les administrateurs qui en sont membres peuvent en retirer quelqu'un, sans modérer ses messages. */
+export const canRemoveMembers = (s: AppSession, c: Conversation) => canManageConversation(s, c) || (c.kind === "GROUP" && (c.createdBy === s.membershipId || s.role === "OWNER" || s.role === "ADMIN"));
 export const canManageConversation = (s: AppSession, c: Conversation) => c.kind === "CHANNEL" && (c.createdBy === s.membershipId || s.role === "OWNER" || s.role === "ADMIN");
 
 export async function listConversations(tx: Tx, s: AppSession): Promise<ConversationDto[]> {
@@ -31,12 +34,13 @@ export async function listConversations(tx: Tx, s: AppSession): Promise<Conversa
       JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.membership_id = x.membership_id
      WHERE x.membership_id = ${s.membershipId}::uuid AND m.seq > cm.last_read_seq AND m.deleted_at IS NULL GROUP BY 1`;
   const count = new Map(mentions.map((m) => [m.id, m.n]));
+  const { t } = translator(s.locale);
   return rows.map((c) => {
     const me = c.members.find((m) => m.membershipId === s.membershipId);
     const other = c.members.find((m) => m.membershipId !== s.membershipId) ?? me;
     return {
-      id: c.id, kind: c.kind, name: c.kind === "DM" ? other?.membership.user.displayName ?? "Discussion" : c.name!, topic: c.topic, visibility: c.visibility, joined: !!me,
-      unread: me ? Math.max(0, c.lastSeq - me.lastReadSeq) : 0, mentions: count.get(c.id) ?? 0, memberIds: c.members.map((m) => m.membershipId), updatedAt: c.updatedAt.toISOString(), canManage: canManageConversation(s, c), teamId: c.teamId,
+      id: c.id, kind: c.kind, name: c.kind === "DM" ? other?.membership.user.displayName ?? "Discussion" : c.kind === "GROUP" ? groupTitle(c.name, c.members.filter((m) => m !== me).map((m) => m.membership.user.displayName).sort((a, b) => a.localeCompare(b, "fr")), t("Groupe")) : c.name!, customName: c.kind === "GROUP" ? c.name : null, topic: c.topic, visibility: c.visibility, joined: !!me,
+      unread: me ? Math.max(0, c.lastSeq - me.lastReadSeq) : 0, mentions: count.get(c.id) ?? 0, memberIds: c.members.map((m) => m.membershipId), updatedAt: c.updatedAt.toISOString(), canManage: canRemoveMembers(s, c), teamId: c.teamId,
     };
   });
 }
@@ -166,5 +170,6 @@ export async function search(tx: Tx, s: AppSession, q: string) {
        AND (to_tsvector('simple', m.body) @@ plainto_tsquery('simple', ${q}) OR m.body ILIKE ${`%${q.replace(/[\\%_]/g, "\\$&")}%`})
        AND ((c.kind = 'CHANNEL' AND c.visibility = 'PUBLIC') OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = c.id AND cm.membership_id = ${s.membershipId}::uuid))
      ORDER BY m.created_at DESC LIMIT 20`;
-  return rows.map((r) => ({ id: r.id, conversationId: r.conversation_id, excerpt: plainText(r.body).slice(0, 160), createdAt: r.created_at.toISOString(), sender: r.sender, where: r.kind === "DM" ? "Discussion privée" : `#${r.name}` }));
+  const { t } = translator(s.locale);
+  return rows.map((r) => ({ id: r.id, conversationId: r.conversation_id, excerpt: plainText(r.body).slice(0, 160), createdAt: r.created_at.toISOString(), sender: r.sender, where: r.kind === "DM" ? t("Discussion privée") : r.kind === "GROUP" ? r.name ?? t("Groupe") : `#${r.name}` }));
 }

@@ -30,3 +30,6 @@ export function initials(name: string): string {
   const w = name.trim().split(/\s+/);
   return ((w[0]?.[0] ?? "?") + (w.length > 1 ? w[w.length - 1]![0] : "")).toUpperCase();
 }
+
+/** Nom affiché d'un groupe : le sien, ou ses premiers membres. */
+export const groupTitle = (name: string | null, others: string[], fallback: string) => name || (others.length ? others.slice(0, 3).join(", ") + (others.length > 3 ? ` +${others.length - 3}` : "") : fallback);

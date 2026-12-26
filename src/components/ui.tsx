@@ -1,5 +1,5 @@
 "use client";
-import { X } from "lucide-react";
+import { Users, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { initials } from "@/domain/text";
 import type { PresenceStatus } from "@/lib/types";
@@ -40,3 +40,7 @@ export const Empty = ({ icon: Icon, title, children }: { icon: React.ComponentTy
   <div className="flex flex-col items-center gap-2 px-6 py-12 text-center"><span className="grid h-12 w-12 place-items-center rounded-full bg-tint text-link"><Icon className="h-6 w-6" /></span><p className="font-semibold">{title}</p><div className="max-w-sm text-sm text-ink-muted">{children}</div></div>
 );
 export const Badge = ({ n, strong }: { n: number; strong?: boolean }) => (n > 0 ? <span className={cn("min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 text-white", strong ? "bg-red-600" : "bg-brand-600")}>{n > 99 ? "99+" : n}</span> : null);
+
+export function GroupIcon({ size = 40 }: { size?: number }) {
+  return <span className="grid shrink-0 place-items-center rounded-full bg-tint text-link" style={{ width: size, height: size }} aria-hidden><Users style={{ width: size * 0.5, height: size * 0.5 }} /></span>;
+}

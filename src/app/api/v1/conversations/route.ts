@@ -5,18 +5,21 @@ import { channelSlug } from "@/domain/text";
 import { audit } from "@/server/audit";
 import { listConversations, openDm } from "@/server/chat";
 import { withTenant } from "@/server/db";
+import { createGroup } from "@/server/groups";
 import { ApiError, authed, forbidden } from "@/server/http";
 import { addChannel, teamMembers } from "@/server/teams";
 
 export const GET = authed(({ s }) => withTenant(s.tenantId, (tx) => listConversations(tx, s)));
 const Body = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("DM"), memberId: z.uuid() }),
+  z.object({ kind: z.literal("GROUP"), name: z.string().trim().max(80).optional(), memberIds: z.array(z.uuid()).max(200) }),
   z.object({ kind: z.literal("CHANNEL"), name: z.string().trim().max(80), topic: z.string().trim().max(200).optional(), visibility: z.enum(["PUBLIC", "PRIVATE"]).default("PUBLIC"), memberIds: z.array(z.uuid()).max(200).default([]), teamId: z.uuid().optional() }),
 ]);
 export const POST = authed(async ({ s, read }) => {
   const b = await read(Body);
   return withTenant(s.tenantId, async (tx) => {
     if (b.kind === "DM") return { id: await openDm(tx, s, b.memberId) };
+    if (b.kind === "GROUP") return createGroup(tx, s, b);
     if (!can(s.role, "channels.create")) throw forbidden();
     const team = b.teamId ? await teamMembers(tx, s, b.teamId) : null, name = channelSlug(b.name);
     if (name.length < 2) throw new ApiError(422, "name", "Choisissez un nom d'au moins deux lettres.");

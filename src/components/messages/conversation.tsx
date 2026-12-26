@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Clock, CornerUpLeft, Hash, Info, Lock, LogOut, MessageCircle, Paperclip, Pencil, Phone, SendHorizontal, SmilePlus, Trash2, UserPlus, Users, Video, X } from "lucide-react";
-import { Avatar, Empty, ErrorNote, Modal } from "@/components/ui";
+import { Avatar, Empty, ErrorNote, GroupIcon, Modal } from "@/components/ui";
 import { useApp, useConversations, usePeople } from "@/components/shell/context";
 import { FILES_PER_MESSAGE } from "@/domain/files";
 import { messageParts, plainText } from "@/domain/text";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { dayLabel, time } from "@/lib/format";
 import type { ConversationDto, FileDto, MeetingDto, MessageDto, Person } from "@/lib/types";
 import { FileList, MicButton, UploadList, VoiceRecorder, canRecord, useUploads } from "./attachments";
+import { NewConversation } from "./new-conversation";
 import { useMessages } from "./use-messages";
 import { t } from "@/lib/i18n";
 
@@ -21,7 +22,7 @@ const Body = ({ body }: { body: string }) => <>{messageParts(body).map((p, i) =>
 export function Conversation({ id }: { id: string }) {
   const { me } = useApp(), { data: convs, mutate } = useConversations(), { data: people = [] } = usePeople(), router = useRouter();
   const conv = convs?.find((c) => c.id === id), msgs = useMessages(id);
-  const [reply, setReply] = useState<MessageDto | null>(null), [info, setInfo] = useState(false), [error, setError] = useState("");
+  const [reply, setReply] = useState<MessageDto | null>(null), [info, setInfo] = useState(false), [grouping, setGrouping] = useState(false), [error, setError] = useState("");
   const scroller = useRef<HTMLDivElement>(null), stick = useRef(true), keep = useRef<number | null>(null);
   const last = msgs.messages.at(-1)?.seq ?? 0;
 
@@ -45,11 +46,12 @@ export function Conversation({ id }: { id: string }) {
     <section className="flex min-w-0 flex-1 flex-col bg-surface" aria-label={conv?.name}>
       <header className="flex h-[72px] shrink-0 items-center gap-2 border-b border-line px-3 md:px-6">
         <Link href="/messages" className="icon-btn md:hidden" aria-label={t("Retour aux conversations")}><ArrowLeft className="h-5 w-5" /></Link>
-        {other && <Avatar name={other.name} presence={other.presence} size={40} />}
+        {other && <Avatar name={other.name} presence={other.presence} size={40} />}{conv?.kind === "GROUP" && <GroupIcon />}
         <div className="min-w-0 flex-1"><h1 className="flex items-center gap-1.5 truncate font-display text-lg font-bold">{conv?.kind === "CHANNEL" && (conv.visibility === "PRIVATE" ? <Lock className="h-4 w-4 shrink-0" /> : <Hash className="h-5 w-5 shrink-0" />)}<span className="truncate">{conv?.name}</span></h1>
-          <p className="truncate text-xs text-ink-muted">{conv?.kind === "CHANNEL" ? <>{members.length}{" "}{t("membre")}{members.length > 1 ? "s" : ""}{conv.topic && ` · ${conv.topic}`}</> : other?.title}</p></div>
+          <p className="truncate text-xs text-ink-muted">{conv && conv.kind !== "DM" ? <>{members.length}{" "}{t("membre")}{members.length > 1 ? "s" : ""}{conv.topic && ` · ${conv.topic}`}</> : other?.title}</p></div>
         {conv?.joined && <><button className="icon-btn border border-line" onClick={() => call(true)} aria-label={t("Appel audio")} title={t("Appel audio")}><Phone className="h-5 w-5" /></button><button className="icon-btn border border-line" onClick={() => call(false)} aria-label={t("Appel vidéo")} title={t("Appel vidéo")}><Video className="h-5 w-5" /></button></>}
-        {conv?.kind === "CHANNEL" && <button className="icon-btn" onClick={() => setInfo(!info)} aria-pressed={info} aria-label={t("Membres du canal")}><Info className="h-5 w-5" /></button>}
+        {other && other.id !== me.membershipId && people.length > 2 && <button className="icon-btn" onClick={() => setGrouping(true)} aria-label={t`Créer un groupe avec ${other.name}`} title={t("Créer un groupe")}><UserPlus className="h-5 w-5" /></button>}
+        {conv && conv.kind !== "DM" && <button className="icon-btn" onClick={() => setInfo(!info)} aria-pressed={info} aria-label={conv.kind === "GROUP" ? t("Membres du groupe") : t("Membres du canal")}><Info className="h-5 w-5" /></button>}
       </header>
       <div ref={scroller} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6" aria-live="polite">
         {msgs.hasMore && <div className="pb-4 text-center"><button className="btn-soft py-1.5 text-xs" onClick={() => { keep.current = scroller.current!.scrollHeight - scroller.current!.scrollTop; stick.current = false; void act(msgs.older); }}>{t("Voir les messages précédents")}</button></div>}
@@ -57,7 +59,7 @@ export function Conversation({ id }: { id: string }) {
         {msgs.messages.map((m, i) => { const prev = msgs.messages[i - 1], newDay = !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt); return (
           <Fragment key={m.id}>
             {newDay && <div className="my-4 flex items-center gap-3 text-xs text-ink-muted"><span className="h-px flex-1 bg-line" /><span className="rounded-full bg-surface-muted px-3 py-1 font-medium">{dayLabel(m.createdAt)}</span><span className="h-px flex-1 bg-line" /></div>}
-            <Row m={m} me={me.membershipId} people={people} canModerate={!!conv?.canManage} joined={!!conv?.joined} grouped={!newDay && !m.replyTo && prev?.senderId === m.senderId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000} onReply={() => setReply(m)} act={act} />
+            <Row m={m} me={me.membershipId} people={people} canModerate={conv?.kind === "CHANNEL" && conv.canManage} joined={!!conv?.joined} grouped={!newDay && !m.replyTo && prev?.senderId === m.senderId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000} onReply={() => setReply(m)} act={act} />
           </Fragment>); })}
         {msgs.drafts.map((d) => <div key={d.clientId} className="ml-[52px] mt-1">{d.body && <p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] opacity-70"><Body body={d.body} /></p>}{!!d.files?.length && <p className="text-sm text-ink-muted">{d.files.map((f) => f.name).join(", ")}</p>}
           <p className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">{d.error ? <><span className="text-red-700 dark:text-red-300">{d.error}</span><button className="font-semibold text-link" onClick={() => msgs.retry(d.clientId)}>{t("Réessayer")}</button><button className="font-semibold" onClick={() => msgs.discard(d.clientId)}>{t("Supprimer")}</button></> : <><Clock className="h-3 w-3" />{t("En attente d'envoi")}</>}</p></div>)}
@@ -65,9 +67,10 @@ export function Conversation({ id }: { id: string }) {
       <div className="shrink-0 border-t border-line p-3 md:px-6 md:py-4" style={{ paddingBottom: "max(.75rem, env(safe-area-inset-bottom))" }}>
         <div className="space-y-2">{msgs.error && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msgs.error}</p>}<ErrorNote>{error}</ErrorNote>
           {conv && !conv.joined ? <button className="btn-primary w-full" onClick={() => act(() => api(`/conversations/${id}/members`, "POST", {}))}>{t("Rejoindre #")}{conv.name}</button>
-            : <Composer key={id} members={members.filter((m) => m.id !== me.membershipId)} mentions={conv?.kind === "CHANNEL"} reply={reply} onCancelReply={() => setReply(null)} conversationId={id} filesEnabled={me.filesEnabled} onSend={(b, f) => { stick.current = true; msgs.send(b, reply?.id, f); setReply(null); }} />}</div>
+            : <Composer key={id} members={members.filter((m) => m.id !== me.membershipId)} mentions={!!conv && conv.kind !== "DM"} reply={reply} onCancelReply={() => setReply(null)} conversationId={id} filesEnabled={me.filesEnabled} onSend={(b, f) => { stick.current = true; msgs.send(b, reply?.id, f); setReply(null); }} />}</div>
       </div>
     </section>
+    {grouping && other && <NewConversation start={[other.id]} onClose={() => setGrouping(false)} />}
     {info && conv && <ChannelInfo conv={conv} members={members} people={people} me={me.membershipId} act={act} onClose={() => setInfo(false)} onLeft={() => router.push("/messages")} />}
   </>);
 }
@@ -134,13 +137,14 @@ function Composer({ conversationId, filesEnabled, members, mentions, reply, onCa
 }
 
 function ChannelInfo({ conv, members, people, me, act, onClose, onLeft }: { conv: ConversationDto; members: Person[]; people: Person[]; me: string; act: (fn: () => Promise<unknown>) => Promise<void>; onClose: () => void; onLeft: () => void }) {
-  const [adding, setAdding] = useState(false), rest = people.filter((p) => !conv.memberIds.includes(p.id));
+  const group = conv.kind === "GROUP", [adding, setAdding] = useState(false), [name, setName] = useState(conv.customName ?? ""), rest = people.filter((p) => !conv.memberIds.includes(p.id));
   return (
-    <aside className="fixed inset-y-0 right-0 z-30 flex w-[min(100vw,320px)] flex-col border-l border-line bg-surface shadow-xl xl:static xl:z-0 xl:shadow-none" aria-label={t("Membres du canal")}>
+    <aside className="fixed inset-y-0 right-0 z-30 flex w-[min(100vw,320px)] flex-col border-l border-line bg-surface shadow-xl xl:static xl:z-0 xl:shadow-none" aria-label={group ? t("Membres du groupe") : t("Membres du canal")}>
       <div className="flex h-[72px] shrink-0 items-center gap-2 border-b border-line px-5 font-semibold"><Users className="h-5 w-5" /><span className="flex-1">{t("Membres (")}{members.length})</span><button className="icon-btn" onClick={onClose} aria-label={t("Fermer")}><X className="h-5 w-5" /></button></div>
+      {group && <form className="flex items-end gap-2 border-b border-line p-4" onSubmit={(e) => { e.preventDefault(); void act(() => api(`/conversations/${conv.id}`, "PATCH", { name })); }}><label className="min-w-0 flex-1 text-xs font-medium">{t("Nom du groupe")}<input className="field mt-1" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={t("Facultatif")} /></label><button className="icon-btn border border-line" disabled={name.trim() === (conv.customName ?? "")} aria-label={t("Enregistrer le nom")}><Check className="h-5 w-5" /></button></form>}
       <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">{members.map((p) => <li key={p.id} className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm"><Avatar name={p.name} presence={p.presence} /><span className="min-w-0 flex-1"><b className="block truncate font-semibold">{p.name}</b><span className="block truncate text-xs text-ink-muted">{p.title ?? t("Membre")}</span></span>{conv.canManage && p.id !== me && <button className="icon-btn h-8 w-8" aria-label={t`Retirer ${p.name}`} onClick={() => act(() => api(`/conversations/${conv.id}/members?memberId=${p.id}`, "DELETE"))}><X className="h-4 w-4" /></button>}</li>)}</ul>
-      {conv.joined && <div className="space-y-2 border-t border-line p-4">{rest.length > 0 && <button className="btn-soft w-full" onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" />{t("Ajouter")}</button>}<button className="btn w-full text-red-700 hover:bg-red-500/10 dark:text-red-300" onClick={() => act(() => api(`/conversations/${conv.id}/members`, "DELETE")).then(() => { onClose(); if (conv.visibility === "PRIVATE") onLeft(); })}><LogOut className="h-4 w-4" />{t("Quitter le canal")}</button></div>}
-      {adding && <Modal title={t`Ajouter à #${conv.name}`} onClose={() => setAdding(false)}><div className="space-y-1">{rest.map((p) => <button key={p.id} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-surface-muted" onClick={() => act(() => api(`/conversations/${conv.id}/members`, "POST", { memberId: p.id }))}><Avatar name={p.name} size={34} /><span className="flex-1 font-medium">{p.name}</span><UserPlus className="h-4 w-4 text-link" /></button>)}{!rest.length && <p className="text-sm text-ink-muted">{t("Tout le monde est déjà là.")}</p>}</div></Modal>}
+      {conv.joined && <div className="space-y-2 border-t border-line p-4">{rest.length > 0 && <button className="btn-soft w-full" onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" />{t("Ajouter")}</button>}<button className="btn w-full text-red-700 hover:bg-red-500/10 dark:text-red-300" onClick={() => act(() => api(`/conversations/${conv.id}/members`, "DELETE")).then(() => { onClose(); if (conv.visibility === "PRIVATE") onLeft(); })}><LogOut className="h-4 w-4" />{group ? t("Quitter le groupe") : t("Quitter le canal")}</button></div>}
+      {adding && <Modal title={group ? t("Ajouter au groupe") : t`Ajouter à #${conv.name}`} onClose={() => setAdding(false)}>{group && <p className="mb-3 text-xs text-ink-muted">{t("La personne ajoutée verra aussi les anciens messages du groupe.")}</p>}<div className="space-y-1">{rest.map((p) => <button key={p.id} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-surface-muted" onClick={() => act(() => api(`/conversations/${conv.id}/members`, "POST", { memberId: p.id }))}><Avatar name={p.name} size={34} /><span className="flex-1 font-medium">{p.name}</span><UserPlus className="h-4 w-4 text-link" /></button>)}{!rest.length && <p className="text-sm text-ink-muted">{t("Tout le monde est déjà là.")}</p>}</div></Modal>}
     </aside>
   );
 }

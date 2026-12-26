@@ -41,6 +41,11 @@ test("alerte chiffrée, sans texte par défaut ; canal silencieux sauf mention",
   await m.ok("PATCH", "/me", { presence: "DND" }); await a.ok("POST", `/conversations/${dm}/messages`, msg("x")); await quiet(); assert.equal(d.got.length, 3); await m.ok("PATCH", "/me", { presence: "AUTO" });
   assert.equal(own.got.length, 0, "jamais d'alerte pour ses propres messages");
 });
+test("groupe : alerte comme une discussion privée, avec le nom du groupe", async () => {
+  const third = await invited(a, "Issa Groupe"), d = await device(third), tid = (await third.ok("GET", "/me")).membershipId, add = async (name?: string) => (await a.ok("POST", "/conversations", { kind: "GROUP", name, memberIds: [mid, tid] })).id;
+  await a.ok("POST", `/conversations/${await add("Projet")}/messages`, msg("confidentiel")); const g = await d.next(); assert.deepEqual([g.title, g.body], ["Awa Koné · Projet", "Nouveau message"]);
+  await a.ok("POST", `/conversations/${await add()}/messages`, msg("x")); assert.equal((await d.next(2)).title, "Awa Koné · Groupe");
+});
 test("réunions : invitation, modification, annulation", async () => {
   const d = await device(m), startAt = new Date(Date.now() + 86_400_000).toISOString(), { meeting } = await a.ok("POST", "/meetings", { kind: "SCHEDULED", title: "Budget", startAt, durationMin: 30, inviteeIds: [mid] });
   assert.match((await d.next()).title, /invitation/); await a.ok("PATCH", `/meetings/${meeting.id}`, { title: "Budget 2" }); assert.match((await d.next(2)).title, /modifiée/); await a.ok("DELETE", `/meetings/${meeting.id}`); assert.match((await d.next(3)).title, /annulée/);
