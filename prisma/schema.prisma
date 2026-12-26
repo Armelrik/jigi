@@ -269,6 +269,7 @@ model Membership {
   files         File[]
   dailyResponses DailyResponse[]
   actions       Action[]
+  teams         TeamMember[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])
@@ -306,6 +307,9 @@ model Conversation {
   lastSeq    Int              @default(0) @map("last_seq")
   /// Avance à chaque changement (envoi, édition, suppression, réaction) : curseur de resynchronisation.
   rev        Int              @default(0)
+  /// Canal d'équipe : l'équipe gère ses membres.
+  teamId     String?          @map("team_id") @db.Uuid
+  team       Team?            @relation(fields: [tenantId, teamId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   createdBy  String           @map("created_by") @db.Uuid
   createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt  DateTime         @default(now()) @map("updated_at") @db.Timestamptz
@@ -317,6 +321,7 @@ model Conversation {
 
   @@unique([tenantId, id])
   @@unique([tenantId, dmKey])
+  @@index([teamId])
   @@map("conversations")
 }
 
@@ -563,10 +568,14 @@ model Meeting {
   attendees  Attendee[]
   recordings Recording[]
   actions    Action[]
+  /// Réunion d'équipe : ses nouveaux membres y sont conviés.
+  teamId     String?         @map("team_id") @db.Uuid
+  team       Team?           @relation(fields: [tenantId, teamId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([tenantId, id])
   @@index([tenantId, startAt])
   @@index([seriesId])
+  @@index([teamId])
   @@map("meetings")
 }
 
@@ -689,4 +698,31 @@ model Recording {
   @@index([meetingId])
   @@index([tenantId, createdAt])
   @@map("recordings")
+}
+
+model Team {
+  id            String         @id @default(uuid()) @db.Uuid
+  tenantId      String         @map("tenant_id") @db.Uuid
+  name          String
+  description   String?
+  createdBy     String         @map("created_by") @db.Uuid
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  members       TeamMember[]
+  conversations Conversation[]
+  meetings      Meeting[]
+
+  @@unique([tenantId, id])
+  @@map("teams")
+}
+model TeamMember {
+  tenantId     String     @map("tenant_id") @db.Uuid
+  teamId       String     @map("team_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  lead         Boolean    @default(false)
+  team         Team       @relation(fields: [tenantId, teamId], references: [tenantId, id], onDelete: Cascade)
+  membership   Membership @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([teamId, membershipId])
+  @@index([tenantId, membershipId])
+  @@map("team_members")
 }

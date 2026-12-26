@@ -6,22 +6,24 @@ import { audit } from "@/server/audit";
 import { listConversations, openDm } from "@/server/chat";
 import { withTenant } from "@/server/db";
 import { ApiError, authed, forbidden } from "@/server/http";
+import { addChannel, teamMembers } from "@/server/teams";
 
 export const GET = authed(({ s }) => withTenant(s.tenantId, (tx) => listConversations(tx, s)));
 const Body = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("DM"), memberId: z.uuid() }),
-  z.object({ kind: z.literal("CHANNEL"), name: z.string().trim().max(80), topic: z.string().trim().max(200).optional(), visibility: z.enum(["PUBLIC", "PRIVATE"]).default("PUBLIC"), memberIds: z.array(z.uuid()).max(200).default([]) }),
+  z.object({ kind: z.literal("CHANNEL"), name: z.string().trim().max(80), topic: z.string().trim().max(200).optional(), visibility: z.enum(["PUBLIC", "PRIVATE"]).default("PUBLIC"), memberIds: z.array(z.uuid()).max(200).default([]), teamId: z.uuid().optional() }),
 ]);
 export const POST = authed(async ({ s, read }) => {
   const b = await read(Body);
   return withTenant(s.tenantId, async (tx) => {
     if (b.kind === "DM") return { id: await openDm(tx, s, b.memberId) };
     if (!can(s.role, "channels.create")) throw forbidden();
-    const name = channelSlug(b.name);
+    const team = b.teamId ? await teamMembers(tx, s, b.teamId) : null, name = channelSlug(b.name);
     if (name.length < 2) throw new ApiError(422, "name", "Choisissez un nom d'au moins deux lettres.");
     // Verrou : deux créations simultanées du même nom donnent un message clair, pas une erreur de base.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`channel:${s.tenantId}:${name}`}))`;
     if (await tx.conversation.findFirst({ where: { kind: "CHANNEL", name } })) throw new ApiError(409, "exists", "Ce nom de canal est déjà pris.");
+    if (team) return { id: await addChannel(tx, s, name, b.topic || null, team, b.teamId!) };
     const valid = await tx.membership.findMany({ where: { id: { in: b.memberIds }, status: "ACTIVE" }, select: { id: true } });
     const id = randomUUID();
     await tx.conversation.create({ data: { id, tenantId: s.tenantId, kind: "CHANNEL", name, topic: b.topic || null, visibility: b.visibility, createdBy: s.membershipId } });

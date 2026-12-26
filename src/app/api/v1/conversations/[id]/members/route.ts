@@ -14,6 +14,7 @@ export const POST = authed(async ({ s, params, read }) => {
     const id = memberId ?? s.membershipId;
     if (memberId && !member) throw forbidden("Rejoignez le canal d'abord.");
     if (!(await tx.membership.findFirst({ where: { id, status: "ACTIVE" } }))) throw notFound("Membre");
+    if (conv.teamId && !(await tx.teamMember.findUnique({ where: { teamId_membershipId: { teamId: conv.teamId, membershipId: id } } }))) throw new ApiError(409, "team", "Ce canal est réservé à son équipe : ajoutez d'abord la personne à l'équipe.");
     // Un canal privé montre son historique aux nouveaux membres ; seul le compteur de non-lus part de maintenant.
     await tx.conversationMember.createMany({ data: [{ tenantId: s.tenantId, conversationId: conv.id, membershipId: id, lastReadSeq: conv.lastSeq }], skipDuplicates: true });
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "channel.member_add", target: conv.id });

@@ -4,8 +4,9 @@ export type PresenceStatus = "online" | "busy" | "dnd" | "offline";
 export interface Person { id: string; name: string; title: string | null; role: "OWNER" | "ADMIN" | "MANAGER" | "MEMBER"; email: string; presence: PresenceStatus }
 export interface ConversationDto {
   id: string; kind: "CHANNEL" | "DM"; name: string; topic: string | null; visibility: "PUBLIC" | "PRIVATE"; joined: boolean;
-  unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean;
+  unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean; teamId: string | null;
 }
+export interface TeamDto { id: string; name: string; description: string | null; mine: boolean; canManage: boolean; members: { id: string; name: string; lead: boolean }[] }
 export interface FileDto { id: string; name: string; size: number; image: boolean; audio: boolean }
 export interface SharedFileDto extends FileDto { by: string; at: string; conversationId: string; where: string; folderId: string | null }
 export interface FolderDto { id: string; name: string; canManage: boolean }
@@ -31,6 +32,7 @@ export interface MeetingDto {
   series: boolean;
   /** Nombre d'enregistrements ; leur page est /reunions/{id}. */
   recordings: number;
+  teamId: string | null;
   id: string; title: string; description: string | null; kind: "INSTANT" | "SCHEDULED" | "CALL"; state: "SCHEDULED" | "LIVE" | "ENDED" | "CANCELED";
   code: string; url: string; startAt: string; endedAt: string | null; durationMin: number; lobby: boolean; isHost: boolean; hostName: string;
   invitees: { id: string; name: string; response: "PENDING" | "ACCEPTED" | "DECLINED" | "TENTATIVE" }[]; myResponse: string | null;

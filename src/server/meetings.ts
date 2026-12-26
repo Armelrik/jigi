@@ -21,6 +21,7 @@ import { pushMeeting } from "./push";
 import { memberChannel, publish } from "./realtime";
 import { closeRecordings, recordingReady } from "./recordings";
 import type { AppSession } from "./session";
+import { teamMembers } from "./teams";
 
 const roomName = (m: { tenantId: string; id: string }) => `${m.tenantId}_${m.id}`;
 const CODE = /^[\w-]{22}$/;
@@ -36,7 +37,7 @@ async function toDto(tx: Tx, s: AppSession, rows: Row[]): Promise<MeetingDto[]> 
   const hosts = new Map((await tx.membership.findMany({ where: { id: { in: rows.map((r) => r.hostId) } }, include: { user: true } })).map((m) => [m.id, m.user.displayName]));
   const taped = new Map((await tx.recording.groupBy({ by: ["meetingId"], where: { meetingId: { in: rows.map((r) => r.id) }, NOT: { audioEgress: null, videoEgress: null } }, _count: true })).map((r) => [r.meetingId, r._count]));
   return rows.map((m) => ({
-    recordings: taped.get(m.id) ?? 0,
+    recordings: taped.get(m.id) ?? 0, teamId: m.teamId,
     id: m.id, title: m.title, description: m.description, kind: m.kind, state: m.state, code: m.code, url: meetingUrl(m.code), startAt: m.startAt.toISOString(), endedAt: m.endedAt?.toISOString() ?? null,
     series: !!m.seriesId, durationMin: m.durationMin, lobby: m.lobby, isHost: m.hostId === s.membershipId, hostName: hosts.get(m.hostId) ?? "", invitees: m.invites.map((i) => ({ id: i.membershipId, name: i.membership.user.displayName, response: i.response })),
     myResponse: m.invites.find((i) => i.membershipId === s.membershipId)?.response ?? null,
@@ -59,7 +60,7 @@ export async function calendar(tx: Tx, s: AppSession, from: Date, to: Date) {
   return toDto(tx, s, rows);
 }
 
-export interface MeetingInput { kind: "INSTANT" | "SCHEDULED" | "CALL"; title?: string; description?: string; startAt?: string; durationMin?: number; inviteeIds?: string[]; guestEmails?: string[]; lobby?: boolean; recordable?: boolean; audioOnly?: boolean; conversationId?: string; repeat?: { every: Repeat; count: number; timezone: string } }
+export interface MeetingInput { kind: "INSTANT" | "SCHEDULED" | "CALL"; title?: string; description?: string; startAt?: string; durationMin?: number; inviteeIds?: string[]; guestEmails?: string[]; lobby?: boolean; recordable?: boolean; audioOnly?: boolean; conversationId?: string; /** Toute l'équipe est conviée. */ teamId?: string; repeat?: { every: Repeat; count: number; timezone: string } }
 
 export async function createMeeting(s: AppSession, p: MeetingInput) {
   if (p.guestEmails?.length && emailEnabled() && !s.emailVerified) throw new ApiError(403, "unverified", "Confirmez votre adresse e-mail avant d'inviter des personnes externes.");
@@ -78,6 +79,7 @@ export async function createMeeting(s: AppSession, p: MeetingInput) {
       ids = (await tx.conversationMember.findMany({ where: { conversationId: conv.id, NOT: { membershipId: s.membershipId } } })).map((m) => m.membershipId);
       p = { ...p, title: conv.kind === "DM" ? "Appel" : `Appel · #${conv.name}` };
     }
+    if (p.teamId) ids = [...new Set([...ids, ...(await teamMembers(tx, s, p.teamId))])].filter((i) => i !== s.membershipId);
     const valid = await tx.membership.findMany({ where: { id: { in: ids }, status: "ACTIVE" }, select: { id: true } });
     const startAt = p.kind === "SCHEDULED" ? new Date(p.startAt ?? "") : new Date();
     if (Number.isNaN(startAt.getTime())) throw new ApiError(422, "invalid", "Date de réunion invalide.");
@@ -85,7 +87,7 @@ export async function createMeeting(s: AppSession, p: MeetingInput) {
     const dates = p.repeat ? occurrences(startAt, p.repeat.every, p.repeat.count, p.repeat.timezone) : [startAt], seriesId = dates.length > 1 ? randomUUID() : null, all = dates.map((startAt) => ({ id: randomUUID(), startAt })), id = all[0]!.id;
     await tx.meeting.createMany({ data: all.map(({ id, startAt }) => ({
       id, seriesId, tenantId: s.tenantId, hostId: s.membershipId, kind: p.kind, title: p.title?.trim() || "Réunion", description: p.description?.trim() || null, code: newToken(16), startAt, durationMin: p.durationMin ?? 30,
-      timezone: s.timezone, lobby: p.lobby ?? true, recordable: p.recordable ?? true, audioOnly: p.audioOnly ?? false, conversationId: p.kind === "CALL" ? p.conversationId : null,
+      timezone: s.timezone, lobby: p.lobby ?? true, recordable: p.recordable ?? true, audioOnly: p.audioOnly ?? false, teamId: p.teamId, conversationId: p.kind === "CALL" ? p.conversationId : null,
     })) });
     await tx.meetingInvite.createMany({ data: all.flatMap((m) => valid.map((v) => ({ tenantId: s.tenantId, meetingId: m.id, membershipId: v.id }))) });
     if (p.kind === "CALL") await sendMessage(tx, s, p.conversationId!, { clientId: randomUUID(), body: p.audioOnly ? "Appel audio" : "Appel vidéo", meetingId: id });

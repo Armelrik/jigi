@@ -36,7 +36,7 @@ export async function listConversations(tx: Tx, s: AppSession): Promise<Conversa
     const other = c.members.find((m) => m.membershipId !== s.membershipId) ?? me;
     return {
       id: c.id, kind: c.kind, name: c.kind === "DM" ? other?.membership.user.displayName ?? "Discussion" : c.name!, topic: c.topic, visibility: c.visibility, joined: !!me,
-      unread: me ? Math.max(0, c.lastSeq - me.lastReadSeq) : 0, mentions: count.get(c.id) ?? 0, memberIds: c.members.map((m) => m.membershipId), updatedAt: c.updatedAt.toISOString(), canManage: canManageConversation(s, c),
+      unread: me ? Math.max(0, c.lastSeq - me.lastReadSeq) : 0, mentions: count.get(c.id) ?? 0, memberIds: c.members.map((m) => m.membershipId), updatedAt: c.updatedAt.toISOString(), canManage: canManageConversation(s, c), teamId: c.teamId,
     };
   });
 }

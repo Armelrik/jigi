@@ -97,6 +97,7 @@ export async function suspendFromKudi(raw: string): Promise<{ suspended: number 
       const rows = await tx.membership.findMany({ where: { userId: { in: known.map((k) => k.userId) }, status: "ACTIVE", ...(s.data.retry ? { kudiDetached: false } : {}) }, select: { id: true } });
       const ids = rows.map((r) => r.id);
       await tx.membership.updateMany({ where: { id: { in: ids } }, data: { status: "REVOKED", kudiSuspendedAt: new Date(), kudiDetached: false } });
+      await tx.teamMember.deleteMany({ where: { membershipId: { in: ids } } });
       await tx.conversationMember.deleteMany({ where: { membershipId: { in: ids }, conversation: { kind: "CHANNEL" } } });
       for (const id of ids) await audit(tx, { tenantId: org.id, actorId: null, action: "member.kudi_suspend", target: id });
       return ids;

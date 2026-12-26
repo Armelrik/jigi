@@ -5,7 +5,7 @@ import { useState } from "react";
 import useSWR from "swr";
 import { CalendarDays, CalendarPlus, Check, ClipboardCheck, Download, FileText, Link2, ListTodo, MessageCircle, Pencil, Repeat, Users, Video, X } from "lucide-react";
 import { Avatar, Badge, Empty, ErrorNote, Field, Modal } from "@/components/ui";
-import { useApp, useConversations, useDailies, useMeetings, usePeople } from "@/components/shell/context";
+import { useApp, useConversations, useDailies, useMeetings, usePeople, useTeams } from "@/components/shell/context";
 import { ActionRow } from "@/components/daily";
 import { REPEAT_MAX } from "@/domain/calendar";
 import { api, get, message } from "@/lib/api";
@@ -69,8 +69,8 @@ function EditDialog({ m, onClose, onDone }: { m: MeetingDto; onClose: () => void
     </form></Modal>
   );
 }
-export function ScheduleDialog({ onClose, onDone, day }: { onClose: () => void; onDone: () => void; day?: Date }) {
-  const { me } = useApp(), { data: people = [] } = usePeople(), [picked, setPicked] = useState<string[]>([]), [every, setEvery] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [done, setDone] = useState<{ url: string; sent: number } | null>(null);
+export function ScheduleDialog({ onClose, onDone, day, team: initial = "" }: { onClose: () => void; onDone: () => void; day?: Date; team?: string }) {
+  const { me } = useApp(), { data: people = [] } = usePeople(), { data: teams = [] } = useTeams(), [team, setTeam] = useState(initial), inTeam = new Set(teams.find((x) => x.id === team)?.members.map((m) => m.id)), [picked, setPicked] = useState<string[]>([]), [every, setEvery] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [done, setDone] = useState<{ url: string; sent: number } | null>(null);
   const soon = new Date(Date.now() + 3_600_000); soon.setMinutes(0, 0, 0);
   // Un jour à venir choisi dans l'agenda : on propose 9 h.
   const chosen = day && new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9), local = localInput(chosen && chosen > soon ? chosen : soon);
@@ -79,14 +79,15 @@ export function ScheduleDialog({ onClose, onDone, day }: { onClose: () => void; 
     <Modal title={t("Planifier une réunion")} onClose={onClose}>
       <form className="space-y-4" onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setError(""); const f = new FormData(e.currentTarget), s = (k: string) => String(f.get(k) ?? "");
-        try { const r = await api<{ meeting: MeetingDto; emailsSent: number }>("/meetings", "POST", { kind: "SCHEDULED", title: s("title"), description: s("description"), startAt: new Date(s("start")).toISOString(), durationMin: Number(s("duration")), inviteeIds: picked, ...(every ? { repeat: { every, count: Number(s("count")), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } } : {}), guestEmails: every ? [] : s("guests").split(/[\s,;]+/).filter(Boolean), lobby: f.has("lobby"), recordable: !f.has("sensitive") }); onDone(); setDone({ url: r.meeting.url, sent: r.emailsSent }); }
+        try { const r = await api<{ meeting: MeetingDto; emailsSent: number }>("/meetings", "POST", { kind: "SCHEDULED", title: s("title"), description: s("description"), startAt: new Date(s("start")).toISOString(), durationMin: Number(s("duration")), inviteeIds: picked, ...(team ? { teamId: team } : {}), ...(every ? { repeat: { every, count: Number(s("count")), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } } : {}), guestEmails: every ? [] : s("guests").split(/[\s,;]+/).filter(Boolean), lobby: f.has("lobby"), recordable: !f.has("sensitive") }); onDone(); setDone({ url: r.meeting.url, sent: r.emailsSent }); }
         catch (err) { setError(err instanceof RangeError ? t("Date invalide.") : message(err)); setBusy(false); }
       }}>
         <Field label={t("Sujet")}><input name="title" className="field" required maxLength={120} autoFocus /></Field>
         <div className="grid grid-cols-[3fr_2fr] gap-3"><Field label={t("Date et heure")}><input name="start" type="datetime-local" className="field" defaultValue={local} required /></Field><Duration value={30} /></div>
         <p className="!mt-1.5 text-xs text-ink-muted">{t("Heure de votre appareil (")}{Intl.DateTimeFormat().resolvedOptions().timeZone}).</p>
         <div className="grid grid-cols-[3fr_2fr] gap-3"><Field label={t("Répétition")}><select className="field" value={every} onChange={(e) => setEvery(e.target.value)}><option value="">{t("Une seule fois")}</option><option value="WORKDAYS">{t("Du lundi au vendredi")}</option><option value="WEEKLY">{t("Chaque semaine")}</option><option value="BIWEEKLY">{t("Toutes les deux semaines")}</option></select></Field>{every && <Field label={t("Nombre de dates")}><input name="count" type="number" className="field" min={2} max={REPEAT_MAX} defaultValue={every === "WORKDAYS" ? 20 : 12} key={every} required /></Field>}</div>
-        {people.length > 1 && <fieldset><legend className="mb-1.5 text-sm font-medium">{t("Collègues")}</legend><div className="max-h-36 overflow-y-auto rounded-lg border border-line p-2">{people.filter((p) => p.id !== me.membershipId).map((p) => <label key={p.id} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted"><input type="checkbox" className="h-4 w-4" checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />{p.name}</label>)}</div></fieldset>}
+        {teams.some((x) => x.mine) && <Field label={t("Équipe conviée")}><select className="field" value={team} onChange={(e) => setTeam(e.target.value)}><option value="">{t("Aucune")}</option>{teams.filter((x) => x.mine).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
+        {people.length > 1 && <fieldset><legend className="mb-1.5 text-sm font-medium">{t("Collègues")}</legend><div className="max-h-36 overflow-y-auto rounded-lg border border-line p-2">{people.filter((p) => p.id !== me.membershipId).map((p) => <label key={p.id} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted"><input type="checkbox" className="h-4 w-4" checked={inTeam.has(p.id) || picked.includes(p.id)} disabled={inTeam.has(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />{p.name}</label>)}</div></fieldset>}
         {!every && <Field label={t("Invités externes (facultatif)")} hint={t("Adresses e-mail séparées par des virgules. Aucun compte n'est nécessaire pour eux.")}><input name="guests" className="field" /></Field>}
         <Field label={t("Description (facultatif)")}><textarea name="description" rows={2} className="field" maxLength={2000} /></Field>
         <label className="flex items-center gap-3 text-sm"><input name="lobby" type="checkbox" defaultChecked className="h-4 w-4" />{t("Salle d'attente pour les invités externes")}</label>

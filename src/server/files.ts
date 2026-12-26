@@ -100,12 +100,12 @@ export function sweepLater(tenantId: string) {
 }
 
 /** Fichiers partagés dans les conversations de la personne, du plus récent au plus ancien. */
-export async function listFiles(tx: Tx, s: AppSession, p: { q: string; kind?: "images" | "documents"; before?: Date; folderId?: string | null }): Promise<{ files: SharedFileDto[]; more: boolean }> {
+export async function listFiles(tx: Tx, s: AppSession, p: { q: string; kind?: "images" | "documents"; before?: Date; folderId?: string | null; teamId?: string }): Promise<{ files: SharedFileDto[]; more: boolean }> {
   const PAGE = 40;
   const rows = await tx.file.findMany({
     where: {
       state: "READY", message: { is: { deletedAt: null } }, ...(p.before ? { createdAt: { lt: p.before } } : {}), ...(p.q ? { name: { contains: p.q, mode: "insensitive" } } : {}), ...(p.folderId !== undefined ? { folderId: p.folderId } : {}), ...(p.kind === "images" ? { mime: { in: IMAGE_TYPES } } : p.kind ? { mime: { notIn: IMAGE_TYPES } } : {}),
-      conversation: { OR: [{ members: { some: { membershipId: s.membershipId } } }, { kind: "CHANNEL", visibility: "PUBLIC" }] },
+      conversation: { ...(p.teamId ? { teamId: p.teamId } : {}), OR: [{ members: { some: { membershipId: s.membershipId } } }, { kind: "CHANNEL", visibility: "PUBLIC" }] },
     },
     include: { uploader: { include: { user: { select: { displayName: true } } } }, conversation: { include: { members: { where: { membershipId: { not: s.membershipId } }, take: 1, include: { membership: { include: { user: { select: { displayName: true } } } } } } } } }, orderBy: { createdAt: "desc" }, take: PAGE + 1,
   });

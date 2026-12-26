@@ -1,11 +1,11 @@
 export type Role = "OWNER" | "ADMIN" | "MANAGER" | "MEMBER";
 export const ROLE_LABEL: Record<Role, string> = { OWNER: "Propriétaire", ADMIN: "Administrateur", MANAGER: "Responsable", MEMBER: "Membre" };
 
-export type Permission = "org.manage" | "members.manage" | "audit.read" | "usage.read" | "channels.create";
+export type Permission = "org.manage" | "members.manage" | "audit.read" | "usage.read" | "channels.create" | "teams.create";
 const GRANTS: Record<Role, Permission[]> = {
-  OWNER: ["org.manage", "members.manage", "audit.read", "usage.read", "channels.create"],
-  ADMIN: ["org.manage", "members.manage", "audit.read", "usage.read", "channels.create"],
-  MANAGER: ["channels.create", "usage.read"],
+  OWNER: ["org.manage", "members.manage", "audit.read", "usage.read", "channels.create", "teams.create"],
+  ADMIN: ["org.manage", "members.manage", "audit.read", "usage.read", "channels.create", "teams.create"],
+  MANAGER: ["channels.create", "teams.create", "usage.read"],
   MEMBER: ["channels.create"],
 };
 export const can = (role: Role, p: Permission) => GRANTS[role].includes(p);

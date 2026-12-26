@@ -3,6 +3,7 @@
 Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les réseaux lents. Application web installable (PWA) et application mobile.
 
 - **Messages** : canaux publics et privés, discussions à deux, mentions, réponses, réactions, messages vocaux, recherche. Un message écrit hors connexion part au retour du réseau, sans doublon.
+- **Équipes** : canaux privés, réunions et fichiers partagés. Entrer dans une équipe ouvre ses canaux et ses réunions à venir ; en sortir les ferme aussitôt.
 - **Réunions** : appel immédiat, réunion planifiée, invités externes par lien et sans compte, salle d'attente, partage d'écran, main levée, discussion.
 - **Enregistrement** : son seul ou vidéo et son, dans les espaces où un administrateur l'a activé. Annonce à tous avant la capture, témoin permanent, réunions sensibles exclues, fichiers privés effacés après 30 jours par défaut.
 - **Transcription et compte rendu** (facultatif, Groq) : e-mail et notification dès que le texte est prêt, puis résumé, décisions, questions et actions horodatés, partagés seulement après relecture de l'organisateur.

@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import useSWR, { SWRConfig, useSWRConfig } from "swr";
 import { api, get } from "@/lib/api";
 import { syncPush } from "@/lib/push";
-import type { ConversationDto, DailyDto, MeDto, MeetingDto, Person } from "@/lib/types";
+import type { ConversationDto, DailyDto, MeDto, MeetingDto, Person, TeamDto } from "@/lib/types";
 
 interface Ctx { me: MeDto; live: boolean; onEvent: (fn: (id: string) => void) => () => void; refreshMe: () => void }
 const C = createContext<Ctx | null>(null);
@@ -57,4 +57,5 @@ export function AppProvider(p: { me: MeDto; children: React.ReactNode }) {
 export const useConversations = () => { const { live } = useApp(); return useSWR<ConversationDto[]>("/conversations", get, { refreshInterval: live ? 30_000 : 5_000 }); };
 export const useMeetings = () => { const { live } = useApp(); return useSWR<MeetingDto[]>("/meetings", get, { refreshInterval: live ? 30_000 : 8_000 }); };
 export const useDailies = () => useSWR<DailyDto[]>("/daily", get, { refreshInterval: 60_000 });
+export const useTeams = () => useSWR<TeamDto[]>("/teams", get, { refreshInterval: 60_000 });
 export const usePeople = () => useSWR<Person[]>("/members", get, { refreshInterval: 45_000 });

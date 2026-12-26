@@ -33,6 +33,7 @@ export async function deleteAccount(s: AppSession, password?: string) {
   for (const m of mine) {
     await withTenant(m.tenantId, async (tx) => {
       await tx.membership.update({ where: { id: m.id }, data: { status: "REVOKED", title: null } });
+      await tx.teamMember.deleteMany({ where: { membershipId: m.id } });
       await tx.conversationMember.deleteMany({ where: { membershipId: m.id, conversation: { kind: "CHANNEL" } } });
     });
     await evictMember(m.tenantId, m.id);
