@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
+import { occurrences, type Repeat } from "@/domain/calendar";
 import { decideJoin, overtime, tooEarly } from "@/domain/meeting";
 import { PLANS, billedMinutes } from "@/domain/plans";
 import { meetingIcs } from "@/domain/ics";
@@ -32,7 +33,7 @@ async function toDto(tx: Tx, s: AppSession, rows: Row[]): Promise<MeetingDto[]> 
   const hosts = new Map((await tx.membership.findMany({ where: { id: { in: rows.map((r) => r.hostId) } }, include: { user: true } })).map((m) => [m.id, m.user.displayName]));
   return rows.map((m) => ({
     id: m.id, title: m.title, description: m.description, kind: m.kind, state: m.state, code: m.code, url: meetingUrl(m.code), startAt: m.startAt.toISOString(), endedAt: m.endedAt?.toISOString() ?? null,
-    durationMin: m.durationMin, lobby: m.lobby, isHost: m.hostId === s.membershipId, hostName: hosts.get(m.hostId) ?? "", invitees: m.invites.map((i) => ({ id: i.membershipId, name: i.membership.user.displayName, response: i.response })),
+    series: !!m.seriesId, durationMin: m.durationMin, lobby: m.lobby, isHost: m.hostId === s.membershipId, hostName: hosts.get(m.hostId) ?? "", invitees: m.invites.map((i) => ({ id: i.membershipId, name: i.membership.user.displayName, response: i.response })),
     myResponse: m.invites.find((i) => i.membershipId === s.membershipId)?.response ?? null,
   }));
 }
@@ -53,11 +54,13 @@ export async function calendar(tx: Tx, s: AppSession, from: Date, to: Date) {
   return toDto(tx, s, rows);
 }
 
-export interface MeetingInput { kind: "INSTANT" | "SCHEDULED" | "CALL"; title?: string; description?: string; startAt?: string; durationMin?: number; inviteeIds?: string[]; guestEmails?: string[]; lobby?: boolean; audioOnly?: boolean; conversationId?: string }
+export interface MeetingInput { kind: "INSTANT" | "SCHEDULED" | "CALL"; title?: string; description?: string; startAt?: string; durationMin?: number; inviteeIds?: string[]; guestEmails?: string[]; lobby?: boolean; audioOnly?: boolean; conversationId?: string; repeat?: { every: Repeat; count: number; timezone: string } }
 
 export async function createMeeting(s: AppSession, p: MeetingInput) {
   if (p.guestEmails?.length && emailEnabled() && !s.emailVerified) throw new ApiError(403, "unverified", "Confirmez votre adresse e-mail avant d'inviter des personnes externes.");
-  const { dto, mails } = await withTenant(s.tenantId, async (tx) => {
+  // Chaque date a son propre lien : un invité externe devrait en recevoir autant.
+  if (p.repeat && (p.kind !== "SCHEDULED" || p.guestEmails?.length)) throw new ApiError(422, "repeat", "Une réunion répétée ne peut inviter que des membres de l'espace. Partagez ensuite le lien de chaque date.");
+  const { dto, mails, more } = await withTenant(s.tenantId, async (tx) => {
     let ids = [...new Set(p.inviteeIds ?? [])].filter((i) => i !== s.membershipId);
     if (p.kind === "CALL") {
       if (!p.conversationId) throw new ApiError(422, "invalid", "Conversation manquante.");
@@ -66,7 +69,7 @@ export async function createMeeting(s: AppSession, p: MeetingInput) {
       await tx.$queryRaw`SELECT id FROM conversations WHERE id = ${conv.id}::uuid FOR UPDATE`;
       // Un seul appel en cours par conversation : la deuxième personne rejoint le premier.
       const live = await tx.meeting.findFirst({ where: { conversationId: conv.id, kind: "CALL", state: { in: ["SCHEDULED", "LIVE"] }, startAt: { gte: new Date(Date.now() - 12 * 3_600_000) } }, include });
-      if (live) return { dto: (await toDto(tx, s, [live]))[0]!, mails: [] };
+      if (live) return { dto: (await toDto(tx, s, [live]))[0]!, mails: [], more: 0 };
       ids = (await tx.conversationMember.findMany({ where: { conversationId: conv.id, NOT: { membershipId: s.membershipId } } })).map((m) => m.membershipId);
       p = { ...p, title: conv.kind === "DM" ? "Appel" : `Appel · #${conv.name}` };
     }
@@ -74,28 +77,28 @@ export async function createMeeting(s: AppSession, p: MeetingInput) {
     const startAt = p.kind === "SCHEDULED" ? new Date(p.startAt ?? "") : new Date();
     if (Number.isNaN(startAt.getTime())) throw new ApiError(422, "invalid", "Date de réunion invalide.");
     if (p.kind === "SCHEDULED" && startAt.getTime() < Date.now() - 5 * 60_000) throw new ApiError(422, "past", "La date choisie est déjà passée.");
-    const id = randomUUID();
-    await tx.meeting.create({ data: {
-      id, tenantId: s.tenantId, hostId: s.membershipId, kind: p.kind, title: p.title?.trim() || "Réunion", description: p.description?.trim() || null, code: newToken(16), startAt, durationMin: p.durationMin ?? 30,
+    const dates = p.repeat ? occurrences(startAt, p.repeat.every, p.repeat.count, p.repeat.timezone) : [startAt], seriesId = dates.length > 1 ? randomUUID() : null, all = dates.map((startAt) => ({ id: randomUUID(), startAt })), id = all[0]!.id;
+    await tx.meeting.createMany({ data: all.map(({ id, startAt }) => ({
+      id, seriesId, tenantId: s.tenantId, hostId: s.membershipId, kind: p.kind, title: p.title?.trim() || "Réunion", description: p.description?.trim() || null, code: newToken(16), startAt, durationMin: p.durationMin ?? 30,
       timezone: s.timezone, lobby: p.lobby ?? true, audioOnly: p.audioOnly ?? false, conversationId: p.kind === "CALL" ? p.conversationId : null,
-    } });
-    await tx.meetingInvite.createMany({ data: valid.map((v) => ({ tenantId: s.tenantId, meetingId: id, membershipId: v.id })) });
+    })) });
+    await tx.meetingInvite.createMany({ data: all.flatMap((m) => valid.map((v) => ({ tenantId: s.tenantId, meetingId: m.id, membershipId: v.id }))) });
     if (p.kind === "CALL") await sendMessage(tx, s, p.conversationId!, { clientId: randomUUID(), body: p.audioOnly ? "Appel audio" : "Appel vidéo", meetingId: id });
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "meeting.create", target: id, detail: { kind: p.kind } });
     publish(valid.map((v) => memberChannel(s.tenantId, v.id)), { tenantId: s.tenantId, type: "meeting.state_changed", entityId: id });
     if (p.kind !== "CALL") pushMeeting(s.tenantId, id, "invite"); // un appel prévient par son message
     const row = await tx.meeting.findUniqueOrThrow({ where: { id }, include });
-    return { dto: (await toDto(tx, s, [row]))[0]!, mails: p.kind === "SCHEDULED" ? [...row.invites.map((i) => i.membership.user.email), ...(p.guestEmails ?? [])] : [] };
+    return { dto: (await toDto(tx, s, [row]))[0]!, mails: p.kind === "SCHEDULED" ? [...row.invites.map((i) => i.membership.user.email), ...(p.guestEmails ?? [])] : [], more: all.length - 1 };
   });
-  const sent = await Promise.all([...new Set(mails)].map((to) => mailMeeting(to, dto, s, "Invitation")));
+  const sent = await Promise.all([...new Set(mails)].map((to) => mailMeeting(to, dto, s, "Invitation", more ? `\nEt ${more} autre${more > 1 ? "s" : ""} date${more > 1 ? "s" : ""}, dans votre agenda Jigi.` : "")));
   return { meeting: dto, emailsSent: sent.filter(Boolean).length };
 }
 
-function mailMeeting(to: string, m: MeetingDto, s: AppSession, what: "Invitation" | "Modification" | "Annulation") {
+function mailMeeting(to: string, m: MeetingDto, s: AppSession, what: "Invitation" | "Modification" | "Annulation", more = "") {
   const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeStyle: "short", timeZone: s.timezone }).format(new Date(m.startAt));
   return sendEmail({
     to, subject: `${what} : ${m.title}`, button: what === "Annulation" ? "Ouvrir Jigi" : "Rejoindre la réunion", url: m.url,
-    intro: `${s.name} (${s.tenantName}) ${what === "Annulation" ? "a annulé la réunion" : "vous invite à la réunion"} « ${m.title} ».\n${when} (${s.timezone}), ${m.durationMin} min.`,
+    intro: `${s.name} (${s.tenantName}) ${what === "Annulation" ? "a annulé la réunion" : "vous invite à la réunion"} « ${m.title} ».\n${when} (${s.timezone}), ${m.durationMin} min.${more}`,
     note: "Ce lien est personnel : ne le partagez qu'avec les participants.",
     ics: meetingIcs({ ...m, startAt: new Date(m.startAt), canceled: what === "Annulation" }),
   });
@@ -106,21 +109,22 @@ async function ownMeeting(tx: Tx, s: AppSession, id: string) {
   if (!m) throw notFound("Réunion");
   return m;
 }
-export async function updateMeeting(s: AppSession, id: string, p: { title?: string; description?: string; startAt?: string; durationMin?: number; cancel?: boolean }) {
+export async function updateMeeting(s: AppSession, id: string, p: { title?: string; description?: string; startAt?: string; durationMin?: number; cancel?: boolean; following?: boolean }) {
   const dto = await withTenant(s.tenantId, async (tx) => {
     const m = await ownMeeting(tx, s, id);
     if (m.hostId !== s.membershipId) throw forbidden("Seul l'organisateur peut modifier la réunion.");
     if (m.state !== "SCHEDULED") throw new ApiError(409, "state", "Cette réunion a déjà commencé ou est terminée.");
     if (p.startAt && !p.cancel && new Date(p.startAt).getTime() < Date.now() - 5 * 60_000) throw new ApiError(422, "past", "La date choisie est déjà passée.");
     const row = await tx.meeting.update({ where: { id }, include, data: p.cancel ? { state: "CANCELED", endedAt: new Date() } : { title: p.title, description: p.description === undefined ? undefined : p.description || null, startAt: p.startAt ? new Date(p.startAt) : undefined, remindedAt: p.startAt ? null : undefined, durationMin: p.durationMin } });
+    const next = p.cancel && p.following && m.seriesId ? { seriesId: m.seriesId, state: "SCHEDULED" as const, startAt: { gt: m.startAt } } : null, more = next ? (await tx.meeting.updateMany({ where: next, data: { state: "CANCELED", endedAt: new Date() } })).count : 0;
     // Une nouvelle date redemande une réponse.
     if (p.startAt && !p.cancel) await tx.meetingInvite.updateMany({ where: { meetingId: id }, data: { response: "PENDING" } });
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: p.cancel ? "meeting.cancel" : "meeting.update", target: id });
     publish(m.invites.map((i) => memberChannel(s.tenantId, i.membershipId)), { tenantId: s.tenantId, type: "meeting.state_changed", entityId: id });
     pushMeeting(s.tenantId, id, p.cancel ? "cancel" : "update");
-    return { d: (await toDto(tx, s, [row]))[0]!, mails: row.invites.map((i) => i.membership.user.email) };
+    return { more, d: (await toDto(tx, s, [row]))[0]!, mails: row.invites.map((i) => i.membership.user.email) };
   });
-  await Promise.all(dto.mails.map((to) => mailMeeting(to, dto.d, s, p.cancel ? "Annulation" : "Modification")));
+  await Promise.all(dto.mails.map((to) => mailMeeting(to, dto.d, s, p.cancel ? "Annulation" : "Modification", dto.more ? "\nLes dates suivantes de la série sont annulées aussi." : "")));
   return dto.d;
 }
 export async function respond(s: AppSession, id: string, response: "ACCEPTED" | "DECLINED" | "TENTATIVE") {

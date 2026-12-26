@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, dayKey, monthGrid, weekGrid } from "@/domain/calendar";
+import { addMonths, dayKey, occurrences, monthGrid, weekGrid } from "@/domain/calendar";
 import { canAnswer, localDay, recapText, weekday, zonedInstant } from "@/domain/daily";
 import { Day, DailySettings } from "@/lib/schemas";
 
@@ -38,4 +38,10 @@ describe("agenda", () => {
     expect(monthGrid(new Date(2027, 1, 1)).length).toBe(28); expect(weekGrid(new Date(2027, 0, 17)).map(dayKey)[0]).toBe("2027-01-11");
   });
   it("change de mois sans déborder", () => { expect(dayKey(addMonths(new Date(2027, 0, 31), 1))).toBe("2027-02-28"); expect(dayKey(addMonths(new Date(2027, 0, 15), -1))).toBe("2026-12-15"); });
+  it("répète une réunion à la même heure locale, changement d'heure et week-ends compris", () => {
+    const iso = (d: Date[]) => d.map((x) => x.toISOString().slice(0, 16));
+    expect(iso(occurrences(new Date("2027-03-22T09:00:00Z"), "WEEKLY", 3, "Europe/Paris"))).toEqual(["2027-03-22T09:00", "2027-03-29T08:00", "2027-04-05T08:00"]);
+    expect(iso(occurrences(new Date("2027-01-14T10:00:00Z"), "WORKDAYS", 4, "Africa/Ouagadougou"))).toEqual(["2027-01-14T10:00", "2027-01-15T10:00", "2027-01-18T10:00", "2027-01-19T10:00"]);
+    expect(iso(occurrences(new Date("2027-01-14T10:00:00Z"), "BIWEEKLY", 2, "UTC"))[1]).toBe("2027-01-28T10:00"); expect(occurrences(new Date(), "WEEKLY", 500, "UTC").length).toBe(26);
+  });
 });

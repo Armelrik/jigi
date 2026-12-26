@@ -25,6 +25,8 @@ export interface MessageDto {
 }
 export interface MessagePage { messages: MessageDto[]; rev: number; hasMore: boolean }
 export interface MeetingDto {
+  /** Fait partie d'une réunion répétée. */
+  series: boolean;
   id: string; title: string; description: string | null; kind: "INSTANT" | "SCHEDULED" | "CALL"; state: "SCHEDULED" | "LIVE" | "ENDED" | "CANCELED";
   code: string; url: string; startAt: string; endedAt: string | null; durationMin: number; lobby: boolean; isHost: boolean; hostName: string;
   invitees: { id: string; name: string; response: "PENDING" | "ACCEPTED" | "DECLINED" | "TENTATIVE" }[]; myResponse: string | null;

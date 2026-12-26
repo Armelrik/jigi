@@ -227,6 +227,8 @@ model Organization {
   memberLimit  Int?     @map("member_limit")
   /// Accord explicite d'un administrateur pour les fonctions d'IA.
   aiEnabled    Boolean  @default(false) @map("ai_enabled")
+  /// Messages et fichiers effacés après ce nombre de jours ; null = conservés.
+  retentionDays Int?    @map("retention_days")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("organizations")
@@ -514,6 +516,7 @@ model Meeting {
   mediaProvider  String       @default("livekit") @map("media_provider")
   startedAt      DateTime?    @map("started_at") @db.Timestamptz
   remindedAt     DateTime?    @map("reminded_at") @db.Timestamptz
+  seriesId       String?      @map("series_id") @db.Uuid
   endedAt        DateTime?    @map("ended_at") @db.Timestamptz
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
@@ -522,6 +525,7 @@ model Meeting {
 
   @@unique([tenantId, id])
   @@index([tenantId, startAt])
+  @@index([seriesId])
   @@map("meetings")
 }
 

@@ -3,10 +3,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import useSWR from "swr";
-import { CalendarDays, CalendarPlus, Check, ClipboardCheck, Download, Link2, ListTodo, MessageCircle, Pencil, Users, Video, X } from "lucide-react";
+import { CalendarDays, CalendarPlus, Check, ClipboardCheck, Download, Link2, ListTodo, MessageCircle, Pencil, Repeat, Users, Video, X } from "lucide-react";
 import { Avatar, Badge, Empty, ErrorNote, Field, Modal } from "@/components/ui";
 import { useApp, useConversations, useDailies, useMeetings, usePeople } from "@/components/shell/context";
 import { ActionRow } from "@/components/daily";
+import { REPEAT_MAX } from "@/domain/calendar";
 import { api, get, message } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dayLabel, range, time } from "@/lib/format";
@@ -29,7 +30,7 @@ export function MeetingCard({ m, onChange, full }: { m: MeetingDto; onChange: ()
     <article className="card relative overflow-hidden p-4 pl-5"><span className={cn("absolute inset-y-0 left-0 w-1", live ? "bg-accent-500" : past ? "bg-line" : "bg-brand-500")} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-tint text-link">{m.kind === "SCHEDULED" ? <CalendarDays className="h-5 w-5" /> : <Video className="h-5 w-5" />}</span>
-        <div className="min-w-0 flex-1 basis-48"><h3 className="truncate font-semibold">{m.title}</h3><p className="text-sm text-ink-muted">{range(m.startAt, m.durationMin)}{live && <span className="ml-2 font-semibold text-accent-600 dark:text-accent-400">En cours</span>}{m.state === "CANCELED" && <span className="ml-2 font-semibold">Annulée</span>}</p>{full && <p className="mt-0.5 text-xs text-ink-muted">Organisée par {m.isHost ? "vous" : m.hostName}</p>}</div>
+        <div className="min-w-0 flex-1 basis-48"><h3 className="truncate font-semibold">{m.title}</h3><p className="text-sm text-ink-muted">{range(m.startAt, m.durationMin)}{m.series && <Repeat className="ml-1.5 inline h-3.5 w-3.5" aria-label="Réunion répétée" />}{live && <span className="ml-2 font-semibold text-accent-600 dark:text-accent-400">En cours</span>}{m.state === "CANCELED" && <span className="ml-2 font-semibold">Annulée</span>}</p>{full && <p className="mt-0.5 text-xs text-ink-muted">Organisée par {m.isHost ? "vous" : m.hostName}</p>}</div>
         {!past && <a className={live || !full ? "btn-primary px-3 py-2" : "btn-soft px-3 py-2"} href={`/r/${m.code}`}>{m.isHost && !live ? "Démarrer" : "Rejoindre"}</a>}
       </div>
       {full && !past && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
@@ -42,7 +43,7 @@ export function MeetingCard({ m, onChange, full }: { m: MeetingDto; onChange: ()
       </div>}
       <ErrorNote>{error}</ErrorNote>
       {edit && <EditDialog m={m} onClose={() => setEdit(false)} onDone={onChange} />}
-      {cancel && <Modal title="Annuler cette réunion ?" onClose={() => setCancel(false)}><p className="mb-4 text-sm text-ink-muted">Le lien ne fonctionnera plus et les participants seront prévenus.</p><div className="flex justify-end gap-2"><button className="btn-soft" onClick={() => setCancel(false)}>Garder</button><button className="btn-danger" onClick={() => { setCancel(false); void act(() => api(`/meetings/${m.id}`, "DELETE")); }}>Annuler la réunion</button></div></Modal>}
+      {cancel && <Modal title="Annuler cette réunion ?" onClose={() => setCancel(false)}><p className="mb-4 text-sm text-ink-muted">Le lien ne fonctionnera plus et les participants seront prévenus.</p><div className="flex flex-wrap justify-end gap-2"><button className="btn-soft" onClick={() => setCancel(false)}>Garder</button><button className="btn-danger" onClick={() => { setCancel(false); void act(() => api(`/meetings/${m.id}`, "DELETE")); }}>{m.series ? "Annuler cette date" : "Annuler la réunion"}</button>{m.series && <button className="btn-danger" onClick={() => { setCancel(false); void act(() => api(`/meetings/${m.id}?suivantes`, "DELETE")); }}>Celle-ci et les suivantes</button>}</div></Modal>}
     </article>
   );
 }
@@ -67,7 +68,7 @@ function EditDialog({ m, onClose, onDone }: { m: MeetingDto; onClose: () => void
   );
 }
 export function ScheduleDialog({ onClose, onDone, day }: { onClose: () => void; onDone: () => void; day?: Date }) {
-  const { me } = useApp(), { data: people = [] } = usePeople(), [picked, setPicked] = useState<string[]>([]), [error, setError] = useState(""), [busy, setBusy] = useState(false), [done, setDone] = useState<{ url: string; sent: number } | null>(null);
+  const { me } = useApp(), { data: people = [] } = usePeople(), [picked, setPicked] = useState<string[]>([]), [every, setEvery] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [done, setDone] = useState<{ url: string; sent: number } | null>(null);
   const soon = new Date(Date.now() + 3_600_000); soon.setMinutes(0, 0, 0);
   // Un jour à venir choisi dans l'agenda : on propose 9 h.
   const chosen = day && new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9), local = localInput(chosen && chosen > soon ? chosen : soon);
@@ -76,14 +77,15 @@ export function ScheduleDialog({ onClose, onDone, day }: { onClose: () => void; 
     <Modal title="Planifier une réunion" onClose={onClose}>
       <form className="space-y-4" onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setError(""); const f = new FormData(e.currentTarget), s = (k: string) => String(f.get(k) ?? "");
-        try { const r = await api<{ meeting: MeetingDto; emailsSent: number }>("/meetings", "POST", { kind: "SCHEDULED", title: s("title"), description: s("description"), startAt: new Date(s("start")).toISOString(), durationMin: Number(s("duration")), inviteeIds: picked, guestEmails: s("guests").split(/[\s,;]+/).filter(Boolean), lobby: f.has("lobby") }); onDone(); setDone({ url: r.meeting.url, sent: r.emailsSent }); }
+        try { const r = await api<{ meeting: MeetingDto; emailsSent: number }>("/meetings", "POST", { kind: "SCHEDULED", title: s("title"), description: s("description"), startAt: new Date(s("start")).toISOString(), durationMin: Number(s("duration")), inviteeIds: picked, ...(every ? { repeat: { every, count: Number(s("count")), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } } : {}), guestEmails: every ? [] : s("guests").split(/[\s,;]+/).filter(Boolean), lobby: f.has("lobby") }); onDone(); setDone({ url: r.meeting.url, sent: r.emailsSent }); }
         catch (err) { setError(err instanceof RangeError ? "Date invalide." : message(err)); setBusy(false); }
       }}>
         <Field label="Sujet"><input name="title" className="field" required maxLength={120} autoFocus /></Field>
         <div className="grid grid-cols-[3fr_2fr] gap-3"><Field label="Date et heure"><input name="start" type="datetime-local" className="field" defaultValue={local} required /></Field><Duration value={30} /></div>
         <p className="!mt-1.5 text-xs text-ink-muted">Heure de votre appareil ({Intl.DateTimeFormat().resolvedOptions().timeZone}).</p>
+        <div className="grid grid-cols-[3fr_2fr] gap-3"><Field label="Répétition"><select className="field" value={every} onChange={(e) => setEvery(e.target.value)}><option value="">Une seule fois</option><option value="WORKDAYS">Du lundi au vendredi</option><option value="WEEKLY">Chaque semaine</option><option value="BIWEEKLY">Toutes les deux semaines</option></select></Field>{every && <Field label="Nombre de dates"><input name="count" type="number" className="field" min={2} max={REPEAT_MAX} defaultValue={every === "WORKDAYS" ? 20 : 12} key={every} required /></Field>}</div>
         {people.length > 1 && <fieldset><legend className="mb-1.5 text-sm font-medium">Collègues</legend><div className="max-h-36 overflow-y-auto rounded-lg border border-line p-2">{people.filter((p) => p.id !== me.membershipId).map((p) => <label key={p.id} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted"><input type="checkbox" className="h-4 w-4" checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />{p.name}</label>)}</div></fieldset>}
-        <Field label="Invités externes (facultatif)" hint="Adresses e-mail séparées par des virgules. Aucun compte n'est nécessaire pour eux."><input name="guests" className="field" /></Field>
+        {!every && <Field label="Invités externes (facultatif)" hint="Adresses e-mail séparées par des virgules. Aucun compte n'est nécessaire pour eux."><input name="guests" className="field" /></Field>}
         <Field label="Description (facultatif)"><textarea name="description" rows={2} className="field" maxLength={2000} /></Field>
         <label className="flex items-center gap-3 text-sm"><input name="lobby" type="checkbox" defaultChecked className="h-4 w-4" />Salle d&apos;attente pour les invités externes</label>
         <ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={busy}>Planifier</button>
