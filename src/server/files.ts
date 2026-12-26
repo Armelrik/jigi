@@ -86,14 +86,14 @@ export function sweepLater(tenantId: string) {
 }
 
 /** Fichiers partagés dans les conversations de la personne, du plus récent au plus ancien. */
-export async function listFiles(tx: Tx, s: AppSession, p: { q: string; kind?: "images" | "documents"; before?: Date }): Promise<{ files: SharedFileDto[]; more: boolean }> {
+export async function listFiles(tx: Tx, s: AppSession, p: { q: string; kind?: "images" | "documents"; before?: Date; folderId?: string | null }): Promise<{ files: SharedFileDto[]; more: boolean }> {
   const PAGE = 40;
   const rows = await tx.file.findMany({
     where: {
-      state: "READY", message: { is: { deletedAt: null } }, ...(p.before ? { createdAt: { lt: p.before } } : {}), ...(p.q ? { name: { contains: p.q, mode: "insensitive" } } : {}), ...(p.kind === "images" ? { mime: { in: IMAGE_TYPES } } : p.kind ? { mime: { notIn: IMAGE_TYPES } } : {}),
+      state: "READY", message: { is: { deletedAt: null } }, ...(p.before ? { createdAt: { lt: p.before } } : {}), ...(p.q ? { name: { contains: p.q, mode: "insensitive" } } : {}), ...(p.folderId !== undefined ? { folderId: p.folderId } : {}), ...(p.kind === "images" ? { mime: { in: IMAGE_TYPES } } : p.kind ? { mime: { notIn: IMAGE_TYPES } } : {}),
       conversation: { OR: [{ members: { some: { membershipId: s.membershipId } } }, { kind: "CHANNEL", visibility: "PUBLIC" }] },
     },
     include: { uploader: { include: { user: { select: { displayName: true } } } }, conversation: { include: { members: { where: { membershipId: { not: s.membershipId } }, take: 1, include: { membership: { include: { user: { select: { displayName: true } } } } } } } } }, orderBy: { createdAt: "desc" }, take: PAGE + 1,
   });
-  return { more: rows.length > PAGE, files: rows.slice(0, PAGE).map((f) => ({ ...fileDto(f), by: f.uploader.user.displayName, at: f.createdAt.toISOString(), conversationId: f.conversationId, where: f.conversation.kind === "DM" ? f.conversation.members[0]?.membership.user.displayName ?? "Discussion" : `#${f.conversation.name}` })) };
+  return { more: rows.length > PAGE, files: rows.slice(0, PAGE).map((f) => ({ ...fileDto(f), folderId: f.folderId, by: f.uploader.user.displayName, at: f.createdAt.toISOString(), conversationId: f.conversationId, where: f.conversation.kind === "DM" ? f.conversation.members[0]?.membership.user.displayName ?? "Discussion" : `#${f.conversation.name}` })) };
 }

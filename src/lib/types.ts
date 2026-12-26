@@ -6,7 +6,8 @@ export interface ConversationDto {
   unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean;
 }
 export interface FileDto { id: string; name: string; size: number; image: boolean; audio: boolean }
-export interface SharedFileDto extends FileDto { by: string; at: string; conversationId: string; where: string }
+export interface SharedFileDto extends FileDto { by: string; at: string; conversationId: string; where: string; folderId: string | null }
+export interface FolderDto { id: string; name: string; canManage: boolean }
 export interface DailyDto {
   id: string; conversationId: string; channel: string; days: number[]; dueTime: string; timezone: string; questions: string[]; active: boolean; canManage: boolean;
   /** Null si rien n'est prévu aujourd'hui. */

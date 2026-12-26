@@ -71,7 +71,9 @@ test("navigateur : activation, affichage et clic", async () => {
   await p.goto(`${BASE}/connexion`); await p.getByLabel("Adresse e-mail").fill(a.email); await p.getByLabel("Mot de passe", { exact: true }).fill(PASSWORD); await p.getByRole("button", { name: "Se connecter" }).click(); await p.getByRole("heading", { name: /^Bonjour/ }).waitFor();
   await p.goto(`${BASE}/parametres`); await p.getByRole("button", { name: "Activer sur cet appareil" }).click(); await p.getByText("Activées sur cet appareil.").waitFor(); await p.getByRole("button", { name: "Envoyer un essai" }).click(); const g = await d.next(); await p.getByText("Essai envoyé.").waitFor(); await p.getByRole("heading", { name: "Notifications" }).scrollIntoViewIfNeeded(); await p.screenshot({ path: "e2e/shots/notifications.png" });
   await p.reload(); await p.getByRole("button", { name: "Désactiver" }).waitFor();
-  const shown = () => p.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ title: n.title, body: n.body })));
+  // Relevé dans le service worker, une fois l'affichage accepté : interrogée trop tôt, la liste getNotifications() de Chromium se vide parfois.
+  const w = ctx.serviceWorkers()[0]!; await w.evaluate(() => { const g = globalThis as unknown as { seen: unknown[]; registration: ServiceWorkerRegistration }, r = g.registration, show = r.showNotification.bind(r); g.seen = []; r.showNotification = async (title, o) => { await show(title, o); g.seen.push({ title, body: o?.body }); }; });
+  const shown = () => w.evaluate(() => (globalThis as unknown as { seen: { title: string; body: string }[] }).seen);
   await cdp.send("ServiceWorker.deliverPushMessage", { origin: BASE, registrationId: regs[0]!.registrationId, data: JSON.stringify(g) }); for (let i = 0; i < 40 && !(await shown()).length; i++) await p.waitForTimeout(50); assert.deepEqual(await shown(), [{ title: g.title, body: g.body }]);
   await p.getByRole("button", { name: "Désactiver" }).click(); await p.getByRole("button", { name: "Activer sur cet appareil" }).waitFor(); assert.equal((await a.ok("POST", "/push/test", { endpoint: d.endpoint })).sent, false);
 });

@@ -395,11 +395,27 @@ model File {
   conversation   Conversation @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: Cascade)
   uploader       Membership   @relation(fields: [tenantId, uploaderId], references: [tenantId, id], onDelete: Cascade)
   message        Message?     @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Cascade)
+  folderId       String?      @map("folder_id") @db.Uuid
+  folder         Folder?      @relation(fields: [tenantId, folderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@index([folderId])
   @@index([messageId])
   @@index([tenantId, state, createdAt])
   @@index([tenantId, createdAt])
   @@map("files")
+}
+
+/// Dossier commun à l'espace ; il ne donne accès à aucun fichier.
+model Folder {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  files     File[]
+
+  @@unique([tenantId, id])
+  @@map("folders")
 }
 
 // ── Daily ───────────────────────────────────────────────────────────

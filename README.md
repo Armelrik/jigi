@@ -9,7 +9,7 @@ Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les
 - **Daily** : point d'équipe écrit rattaché à un canal, récapitulatif relu avant publication (synthèse par IA facultative), actions confiées et suivies.
 - **Documents et fichiers joints** : 50 Mo au plus par fichier, aperçu des images, quota par offre. Stockage S3 privé, liens signés de courte durée.
 - **Notifications** : messages, mentions, appels, réunions et rappels, même application fermée. Le texte des messages n'y figure que si la personne le demande.
-- **Comptes** : double authentification par application, codes de secours, appareils connectés révocables, durée de conservation, suppression du compte ou de l'espace.
+- **Comptes** : double authentification par application, codes de secours, appareils connectés révocables, durée de conservation, dossiers de documents, suppression du compte ou de l'espace.
 - **Espaces isolés** : chaque organisation est cloisonnée dans PostgreSQL (Row Level Security forcée), en plus des contrôles de l'API.
 
 ## Pile technique
