@@ -3,9 +3,11 @@ import type { NextConfig } from "next";
 const dev = process.env.NODE_ENV !== "production";
 // Le navigateur ne parle qu'à Jigi, au serveur vidéo et au service temps réel.
 const media = process.env.LIVEKIT_URL ? [process.env.LIVEKIT_URL, process.env.LIVEKIT_URL.replace(/^ws/, "http"), ...(process.env.LIVEKIT_URL.includes(".livekit.cloud") ? ["wss://*.livekit.cloud", "https://*.livekit.cloud"] : [])] : [];
+// Fichiers joints : envoi direct et aperçu des images.
+const files = process.env.S3_ENDPOINT ? [new URL(process.env.S3_ENDPOINT).origin] : [];
 const csp = [
-  "default-src 'self'", `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:",
-  `connect-src 'self' ${[...media, "https://realtime.ably.io", ...(dev ? ["ws:"] : [])].join(" ")}`,
+  "default-src 'self'", `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'", `img-src ${["'self'", "data:", "blob:", ...files].join(" ")}`, "font-src 'self' data:",
+  `connect-src 'self' ${[...media, ...files, "https://realtime.ably.io", ...(dev ? ["ws:"] : [])].join(" ")}`,
   "media-src 'self' blob:", "worker-src 'self' blob:", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
   ...(process.env.VERCEL ? ["upgrade-insecure-requests"] : []),
 ].join("; ");

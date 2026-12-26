@@ -13,6 +13,7 @@
     "e2e": "tsx --test e2e/*.e2e.ts",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "storage:cors": "tsx scripts/storage-cors.ts",
     "postinstall": "prisma generate"
   },
   "engines": {
@@ -24,6 +25,7 @@
     "@fontsource-variable/montserrat": "^6.0.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "aws4fetch": "^1.0.20",
     "clsx": "^2.1.1",
     "livekit-client": "^2.26.3",
     "livekit-server-sdk": "^2.21.0",

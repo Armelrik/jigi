@@ -14,7 +14,7 @@ export class RequestError extends Error { constructor(public status: number, mes
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20_000);
   try {
-    const r = await fetch(`${API_URL}/api/v1${path}`, { method, signal: ctl.signal, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const r = await fetch(`${API_URL}/api/v1${path}`, { method, signal: ctl.signal, headers: { accept: "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     const data = (await r.json().catch(() => null)) as { message?: string } | null;
     if (r.status === 401 && token) onExpired();
     if (!r.ok) throw new RequestError(r.status, data?.message ?? "Une erreur est survenue. Réessayez.");

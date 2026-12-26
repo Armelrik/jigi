@@ -5,10 +5,11 @@ export interface ConversationDto {
   id: string; kind: "CHANNEL" | "DM"; name: string; topic: string | null; visibility: "PUBLIC" | "PRIVATE"; joined: boolean;
   unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean;
 }
+export interface FileDto { id: string; name: string; size: number; image: boolean }
 export interface MessageDto {
   id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL"; body: string;
   createdAt: string; edited: boolean; deleted: boolean; replyTo: { id: string; name: string; excerpt: string } | null;
-  reactions: { emoji: string; by: string[] }[]; call: { code: string; live: boolean; audioOnly: boolean } | null;
+  reactions: { emoji: string; by: string[] }[]; call: { code: string; live: boolean; audioOnly: boolean } | null; files: FileDto[];
 }
 export interface MessagePage { messages: MessageDto[]; rev: number; hasMore: boolean }
 export interface MeetingDto {
@@ -24,5 +25,5 @@ export interface RoomInfo {
 export type JoinResult = { state: "waiting" } | { state: "admitted"; url: string; token: string; attendeeId: string };
 export interface MeDto {
   user: { id: string; name: string; email: string; emailVerified: boolean }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
-  org: { id: string; name: string; plan: string; timezone: string; kudi: boolean }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null;
+  org: { id: string; name: string; plan: string; timezone: string; kudi: boolean }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null; filesEnabled: boolean;
 }

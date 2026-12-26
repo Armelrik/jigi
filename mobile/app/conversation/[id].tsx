@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
+import { AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, TextInput, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Ionicons } from "@expo/vector-icons";
+import { fileSize } from "../../../src/domain/files";
 import type { MessageDto, MessagePage } from "../../../src/lib/types";
 import { RequestError, api } from "@/api";
 import { openRoom, startMeeting } from "@/call";
@@ -71,6 +72,7 @@ export default function Conversation() {
                 {head && <T size={13} bold style={{ marginBottom: 3 }}>{r.name} <T soft size={12}>{time(r.at)}</T></T>}
                 <View style={{ backgroundColor: r.own ? c.tint : c.surface, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, opacity: r.draft ? 0.65 : 1, maxWidth: "96%" }}>
                   {r.m?.kind === "CALL" ? <View style={{ gap: 8 }}><T>{r.m.call?.live ? "Appel en cours" : "Appel terminé"}</T>{r.m.call?.live && <Button title="Rejoindre" onPress={() => void openRoom(r.m!.call!.code)} />}</View> : <T soft={r.m?.deleted} selectable>{r.m?.deleted ? "Message supprimé" : plain(r.body)}{r.m?.edited && !r.m.deleted ? <T soft size={11}> (modifié)</T> : null}</T>}
+                  {r.m?.files.map((f) => <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={`Ouvrir ${f.name}`} onPress={() => void api<{ url: string }>(`/files/${f.id}`).then((x) => Linking.openURL(x.url)).catch((e: Error) => setError(e.message))} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}><Ionicons name={f.image ? "image-outline" : "document-outline"} size={20} color={BRAND} /><T>{f.name} ({fileSize(f.size)})</T></Pressable>)}
                 </View>
                 {!!r.m?.reactions.length && <T size={13} style={{ marginTop: 3 }}>{r.m.reactions.map((x) => `${x.emoji} ${x.by.length}`).join("   ")}</T>}
                 {r.draft && <T size={12} soft onPress={r.draft.error ? () => { saveOutbox(outbox().filter((x) => x.clientId !== r.draft!.clientId)); setText(r.draft!.body); sync(); } : undefined}>{r.draft.error ? `${r.draft.error} Touchez pour corriger.` : "En attente d'envoi"}</T>}

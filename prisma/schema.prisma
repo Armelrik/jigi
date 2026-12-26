@@ -35,6 +35,12 @@ enum NotifyLevel {
   NONE
 }
 
+enum FileState {
+  PENDING
+  READY
+  TRASH
+}
+
 enum Plan {
   FREE
   TEAM
@@ -228,6 +234,7 @@ model Membership {
   conversations ConversationMember[]
   messages      Message[]
   invites       MeetingInvite[]
+  files         File[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])
@@ -271,6 +278,7 @@ model Conversation {
 
   members  ConversationMember[]
   messages Message[]
+  files    File[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, dmKey])
@@ -313,6 +321,7 @@ model Message {
   replies        Message[]    @relation("reply")
   reactions      Reaction[]
   mentions       Mention[]
+  files          File[]
 
   @@unique([tenantId, id])
   @@unique([conversationId, clientId])
@@ -342,6 +351,29 @@ model Mention {
   @@id([messageId, membershipId])
   @@index([tenantId, membershipId])
   @@map("mentions")
+}
+
+/// Pièce jointe. Les octets sont dans le stockage S3, sous la clé « organisation/identifiant ».
+model File {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  conversationId String       @map("conversation_id") @db.Uuid
+  uploaderId     String       @map("uploader_id") @db.Uuid
+  /// Null tant que le message n'est pas parti.
+  messageId      String?      @map("message_id") @db.Uuid
+  name           String
+  mime           String
+  size           Int
+  state          FileState    @default(PENDING)
+  position       Int          @default(0)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  conversation   Conversation @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: Cascade)
+  uploader       Membership   @relation(fields: [tenantId, uploaderId], references: [tenantId, id], onDelete: Cascade)
+  message        Message?     @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([tenantId, state, createdAt])
+  @@map("files")
 }
 
 // ── Réunions ────────────────────────────────────────────────────────

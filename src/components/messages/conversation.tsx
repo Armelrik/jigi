@@ -2,14 +2,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Clock, CornerUpLeft, Hash, Info, Lock, LogOut, MessageCircle, Pencil, Phone, SendHorizontal, SmilePlus, Trash2, UserPlus, Users, Video, X } from "lucide-react";
+import { ArrowLeft, Check, Clock, CornerUpLeft, Hash, Info, Lock, LogOut, MessageCircle, Paperclip, Pencil, Phone, SendHorizontal, SmilePlus, Trash2, UserPlus, Users, Video, X } from "lucide-react";
 import { Avatar, Empty, ErrorNote, Modal } from "@/components/ui";
 import { useApp, useConversations, usePeople } from "@/components/shell/context";
+import { FILES_PER_MESSAGE } from "@/domain/files";
 import { messageParts, plainText } from "@/domain/text";
 import { api, message as errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dayLabel, time } from "@/lib/format";
-import type { ConversationDto, MeetingDto, MessageDto, Person } from "@/lib/types";
+import type { ConversationDto, FileDto, MeetingDto, MessageDto, Person } from "@/lib/types";
+import { FileList, UploadList, useUploads } from "./attachments";
 import { useMessages } from "./use-messages";
 
 const EMOJI = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
@@ -56,13 +58,13 @@ export function Conversation({ id }: { id: string }) {
             {newDay && <div className="my-4 flex items-center gap-3 text-xs text-ink-muted"><span className="h-px flex-1 bg-line" /><span className="rounded-full bg-surface-muted px-3 py-1 font-medium">{dayLabel(m.createdAt)}</span><span className="h-px flex-1 bg-line" /></div>}
             <Row m={m} me={me.membershipId} people={people} canModerate={!!conv?.canManage} joined={!!conv?.joined} grouped={!newDay && !m.replyTo && prev?.senderId === m.senderId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000} onReply={() => setReply(m)} act={act} />
           </Fragment>); })}
-        {t.drafts.map((d) => <div key={d.clientId} className="ml-[52px] mt-1"><p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] opacity-70"><Body body={d.body} /></p>
+        {t.drafts.map((d) => <div key={d.clientId} className="ml-[52px] mt-1">{d.body && <p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] opacity-70"><Body body={d.body} /></p>}{!!d.files?.length && <p className="text-sm text-ink-muted">{d.files.map((f) => f.name).join(", ")}</p>}
           <p className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">{d.error ? <><span className="text-red-700 dark:text-red-300">{d.error}</span><button className="font-semibold text-link" onClick={() => t.retry(d.clientId)}>Réessayer</button><button className="font-semibold" onClick={() => t.discard(d.clientId)}>Supprimer</button></> : <><Clock className="h-3 w-3" />En attente d&apos;envoi</>}</p></div>)}
       </div>
       <div className="shrink-0 border-t border-line p-3 md:px-6 md:py-4" style={{ paddingBottom: "max(.75rem, env(safe-area-inset-bottom))" }}>
         <div className="space-y-2">{t.error && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{t.error}</p>}<ErrorNote>{error}</ErrorNote>
           {conv && !conv.joined ? <button className="btn-primary w-full" onClick={() => act(() => api(`/conversations/${id}/members`, "POST", {}))}>Rejoindre #{conv.name}</button>
-            : <Composer key={id} members={members.filter((m) => m.id !== me.membershipId)} mentions={conv?.kind === "CHANNEL"} reply={reply} onCancelReply={() => setReply(null)} onSend={(b) => { stick.current = true; t.send(b, reply?.id); setReply(null); }} />}</div>
+            : <Composer key={id} members={members.filter((m) => m.id !== me.membershipId)} mentions={conv?.kind === "CHANNEL"} reply={reply} onCancelReply={() => setReply(null)} conversationId={id} filesEnabled={me.filesEnabled} onSend={(b, f) => { stick.current = true; t.send(b, reply?.id, f); setReply(null); }} />}</div>
       </div>
     </section>
     {info && conv && <ChannelInfo conv={conv} members={members} people={people} me={me.membershipId} act={act} onClose={() => setInfo(false)} onLeft={() => router.push("/messages")} />}
@@ -82,14 +84,15 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
         {m.deleted ? <p className="text-sm italic text-ink-muted">Message supprimé</p>
           : m.call ? <div className="inline-flex items-center gap-3 rounded-2xl border border-line px-4 py-3">{m.call.audioOnly ? <Phone className="h-5 w-5 text-link" /> : <Video className="h-5 w-5 text-link" />}<span className="text-sm font-semibold">{m.body}<span className="block text-xs font-normal text-ink-muted">{m.call.live ? "En cours" : "Terminé"}</span></span>{m.call.live && <a className="btn-primary px-3 py-2" href={`/r/${m.call.code}`}>Rejoindre</a>}</div>
           : editing !== null ? <form className="flex max-w-[680px] gap-2" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void act(() => api(`/messages/${m.id}`, "PATCH", { body: editing })).then(() => setEditing(null)); }}><textarea className="field" rows={2} autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} aria-label="Modifier le message" /><button className="icon-btn" aria-label="Enregistrer"><Check className="h-5 w-5" /></button><button type="button" className="icon-btn" onClick={() => setEditing(null)} aria-label="Annuler"><X className="h-5 w-5" /></button></form>
-          : <p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] leading-relaxed"><Body body={m.body} />{m.edited && <span className="ml-1 text-xs text-ink-muted">(modifié)</span>}</p>}
+          : m.body && <p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] leading-relaxed"><Body body={m.body} />{m.edited && <span className="ml-1 text-xs text-ink-muted">(modifié)</span>}</p>}
+        <FileList files={m.files} />
         {m.reactions.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{m.reactions.map((r) => <button key={r.emoji} title={names(r.by)} aria-label={`${r.emoji} ${r.by.length} : ${names(r.by)}`} aria-pressed={r.by.includes(me)} onClick={(e) => { e.stopPropagation(); void act(() => api(`/messages/${m.id}/reactions`, "POST", { emoji: r.emoji })); }} className={cn("rounded-full border px-2 py-0.5 text-xs", r.by.includes(me) ? "border-brand-400 bg-tint" : "border-line")}>{r.emoji} {r.by.length}</button>)}</div>}
       </div>
       {!m.deleted && joined && editing === null && (
         <div onClick={(e) => e.stopPropagation()} className={cn("absolute -top-3 right-0 z-10 flex rounded-lg border border-line bg-surface p-0.5 shadow-sm transition", open || picker ? "opacity-100" : "pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100")}>
           {picker ? EMOJI.map((e) => <button key={e} className={tool} aria-label={`Réagir ${e}`} onClick={() => { setPicker(false); setOpen(false); void act(() => api(`/messages/${m.id}/reactions`, "POST", { emoji: e })); }}>{e}</button>) : <>
             <button className={tool} aria-label="Réagir" onClick={() => setPicker(true)}><SmilePlus className="h-4 w-4" /></button><button className={tool} aria-label="Répondre" onClick={() => { onReply(); setOpen(false); }}><CornerUpLeft className="h-4 w-4" /></button>
-            {own && !m.call && <button className={tool} aria-label="Modifier" onClick={() => setEditing(m.body)}><Pencil className="h-4 w-4" /></button>}{(own || canModerate) && !m.call && <button className={tool} aria-label="Supprimer" onClick={() => setConfirm(true)}><Trash2 className="h-4 w-4" /></button>}</>}
+            {own && !m.call && m.body && <button className={tool} aria-label="Modifier" onClick={() => setEditing(m.body)}><Pencil className="h-4 w-4" /></button>}{(own || canModerate) && !m.call && <button className={tool} aria-label="Supprimer" onClick={() => setConfirm(true)}><Trash2 className="h-4 w-4" /></button>}</>}
         </div>
       )}
       {confirm && <div onClick={(e) => e.stopPropagation()}><Modal title="Supprimer ce message ?" onClose={() => setConfirm(false)}><p className="mb-4 text-sm text-ink-muted">Il disparaîtra pour tout le monde.</p><div className="flex justify-end gap-2"><button className="btn-soft" onClick={() => setConfirm(false)}>Annuler</button><button className="btn-danger" onClick={() => { setConfirm(false); void act(() => api(`/messages/${m.id}`, "DELETE")); }}>Supprimer</button></div></Modal></div>}
@@ -97,7 +100,8 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
   );
 }
 
-function Composer({ members, mentions, reply, onCancelReply, onSend }: { members: Person[]; mentions: boolean; reply: MessageDto | null; onCancelReply: () => void; onSend: (b: string) => void }) {
+function Composer({ conversationId, filesEnabled, members, mentions, reply, onCancelReply, onSend }: { conversationId: string; filesEnabled: boolean; members: Person[]; mentions: boolean; reply: MessageDto | null; onCancelReply: () => void; onSend: (b: string, files: FileDto[]) => void }) {
+  const uploads = useUploads(conversationId), picker = useRef<HTMLInputElement>(null), [over, setOver] = useState(false), ready = uploads.list.some((u) => u.file);
   const [v, setV] = useState(""), [at, setAt] = useState<string | null>(null), box = useRef<HTMLTextAreaElement>(null), picked = useRef(new Map<string, string>());
   useEffect(() => { if (reply) box.current?.focus(); }, [reply]);
   useLayoutEffect(() => { const b = box.current; if (b) { b.style.height = "auto"; b.style.height = `${Math.min(b.scrollHeight, 160)}px`; } }, [v]);
@@ -105,19 +109,21 @@ function Composer({ members, mentions, reply, onCancelReply, onSend }: { members
   const change = (s: string, pos: number) => { setV(s); setAt(mentions ? /(?:^|\s)@([\p{L}' -]{0,30})$/u.exec(s.slice(0, pos))?.[1] ?? null : null); };
   const pick = (p: Person) => { const b = box.current!, pos = b.selectionStart, head = v.slice(0, pos).replace(/@[^@]*$/, `@${p.name} `); picked.current.set(p.name, p.id); setV(head + v.slice(pos)); setAt(null); b.focus(); };
   const send = () => {
-    let body = v.trim(); if (!body) return;
+    let body = v.trim(); if (uploads.busy || (!body && !ready)) return;
     // Noms les plus longs d'abord : « Awa Koné » avant « Awa ».
     for (const [name, id] of [...picked.current].sort((a, b) => b[0].length - a[0].length)) body = body.replaceAll(`@${name}`, `@[${name}](${id})`);
-    onSend(body); setV(""); setAt(null); picked.current.clear();
+    onSend(body, uploads.take()); setV(""); setAt(null); picked.current.clear();
   };
   return (
-    <div className="relative">
+    <div className={cn("relative rounded-lg", over && "ring-2 ring-brand-500")} onDragOver={(e) => { if (filesEnabled && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)} onDrop={(e) => { setOver(false); if (filesEnabled && e.dataTransfer.files.length) { e.preventDefault(); uploads.add(e.dataTransfer.files); } }}>
       {options.length > 0 && <ul className="absolute bottom-full left-0 z-20 mb-2 w-64 rounded-xl border border-line bg-surface p-1 shadow-xl">{options.map((p) => <li key={p.id}><button type="button" className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-surface-muted" onClick={() => pick(p)}><Avatar name={p.name} size={26} />{p.name}</button></li>)}</ul>}
-      {reply && <div className="mb-2 flex items-center gap-2 rounded-lg bg-surface-muted px-3 py-1.5 text-xs"><CornerUpLeft className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 truncate">Réponse à <b>{reply.senderName}</b> : {plainText(reply.body)}</span><button onClick={onCancelReply} aria-label="Annuler la réponse"><X className="h-4 w-4" /></button></div>}
+      {reply && <div className="mb-2 flex items-center gap-2 rounded-lg bg-surface-muted px-3 py-1.5 text-xs"><CornerUpLeft className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 truncate">Réponse à <b>{reply.senderName}</b> : {plainText(reply.body) || reply.files[0]?.name}</span><button onClick={onCancelReply} aria-label="Annuler la réponse"><X className="h-4 w-4" /></button></div>}
+      <UploadList uploads={uploads} />
       <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea ref={box} rows={1} value={v} maxLength={8000} onChange={(e) => change(e.target.value, e.target.selectionStart)} placeholder="Écrire un message…" aria-label="Écrire un message" className="field max-h-40 resize-none py-3"
+        {filesEnabled && <><input ref={picker} type="file" multiple hidden aria-label="Fichiers à joindre" onChange={(e) => { uploads.add(e.target.files ?? []); e.target.value = ""; }} /><button type="button" className="icon-btn h-[46px] w-11 shrink-0" onClick={() => picker.current?.click()} disabled={uploads.list.length >= FILES_PER_MESSAGE} aria-label="Joindre un fichier" title="Joindre un fichier"><Paperclip className="h-5 w-5" /></button></>}
+        <textarea ref={box} rows={1} value={v} maxLength={8000} onChange={(e) => change(e.target.value, e.target.selectionStart)} placeholder="Écrire un message…" aria-label="Écrire un message" className="field max-h-40 resize-none py-3" onPaste={(e) => { if (filesEnabled && e.clipboardData.files.length) { e.preventDefault(); uploads.add(e.clipboardData.files); } }}
           onKeyDown={(e) => { if (e.key === "Escape") setAt(null); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (options[0] && at) pick(options[0]); else send(); } }} />
-        <button className="btn-primary h-[46px] w-14 shrink-0 p-0" disabled={!v.trim()} aria-label="Envoyer"><SendHorizontal className="h-5 w-5" /></button>
+        <button className="btn-primary h-[46px] w-14 shrink-0 p-0" disabled={uploads.busy || (!v.trim() && !ready)} aria-label="Envoyer"><SendHorizontal className="h-5 w-5" /></button>
       </form>
     </div>
   );

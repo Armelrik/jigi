@@ -5,6 +5,7 @@ Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les
 - **Messages** : canaux publics et privés, discussions à deux, mentions, réponses, réactions, recherche. Un message écrit hors connexion part au retour du réseau, sans doublon.
 - **Réunions** : appel immédiat, réunion planifiée, invités externes par lien et sans compte, salle d'attente, partage d'écran, main levée, discussion.
 - **Jigi Lite** : vidéo réduite ou audio seul, avec l'estimation des données consommées.
+- **Fichiers joints** : 50 Mo au plus par fichier, aperçu des images, quota par offre. Stockage S3 privé, liens signés de courte durée.
 - **Notifications** : messages, mentions, appels et réunions, même application fermée. Le texte des messages n'y figure que si la personne le demande.
 - **Espaces isolés** : chaque organisation est cloisonnée dans PostgreSQL (Row Level Security forcée), en plus des contrôles de l'API.
 
@@ -39,7 +40,7 @@ Le webhook LiveKit doit viser `/api/v1/webhooks/livekit` : il mesure les minutes
 | --- | --- |
 | `pnpm typecheck` | types |
 | `pnpm test` | règles métier et isolation en base |
-| `pnpm e2e` | API et parcours navigateur, avec Jigi et LiveKit démarrés, et `PUSH_TEST_ORIGIN=http://localhost:3999` dans `.env` (jamais en production) |
+| `pnpm e2e` | API et parcours navigateur, avec Jigi et LiveKit démarrés, un stockage S3 de test et `PUSH_TEST_ORIGIN=http://localhost:3999` dans `.env` (jamais en production) |
 
 Les clés étrangères composées `(tenant_id, …)` sont écrites à la main dans la migration de sécurité. `prisma migrate dev` propose de les supprimer : relisez toujours une nouvelle migration avant de l'appliquer.
 
@@ -57,7 +58,8 @@ Les appels s'ouvrent dans le navigateur du téléphone, avec l'identité du memb
 1. Base PostgreSQL avec deux rôles : un propriétaire pour les migrations, `jigi_app` (sans `BYPASSRLS`) pour l'application.
 2. `DATABASE_URL=… pnpm db:deploy` depuis un poste de confiance.
 3. Variables de [`.env.example`](.env.example) sur l'hébergeur, **sauf `DATABASE_URL`** (rôle propriétaire).
-4. Webhook LiveKit vers `https://<domaine>/api/v1/webhooks/livekit`.
+4. Pour les fichiers : un espace S3 privé et ses cinq variables, puis `pnpm storage:cors https://<domaine>`.
+5. Webhook LiveKit vers `https://<domaine>/api/v1/webhooks/livekit`.
 
 ## Droits
 

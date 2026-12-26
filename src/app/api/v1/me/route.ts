@@ -5,6 +5,7 @@ import { listConversations } from "@/server/chat";
 import { db, withTenant, withUser } from "@/server/db";
 import { kudiConfig } from "@/server/env";
 import { authed } from "@/server/http";
+import { storageConfig } from "@/server/storage";
 
 export const GET = authed(async ({ s }): Promise<MeDto> => {
   const [orgs, convs] = await Promise.all([
@@ -14,7 +15,7 @@ export const GET = authed(async ({ s }): Promise<MeDto> => {
   return {
     user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
     org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked }, orgs,
-    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null,
+    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(),
   };
 });
 export const PATCH = authed(async ({ s, read }) => {

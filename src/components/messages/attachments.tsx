@@ -1,0 +1,51 @@
+"use client";
+import { Download, FileText, RotateCcw, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { FILES_PER_MESSAGE, fileSize } from "@/domain/files";
+import { api, message } from "@/lib/api";
+import type { FileDto } from "@/lib/types";
+
+export interface Upload { key: string; source: File; progress: number; file?: FileDto; error?: string }
+/** Envoi direct au stockage, avec progression (fetch ne sait pas la mesurer). */
+function put(url: string, f: File, onProgress: (p: number) => void, signal: AbortSignal) {
+  return new Promise<void>((ok, ko) => {
+    const x = new XMLHttpRequest(), fail = () => ko(new Error("L'envoi a été interrompu. Vérifiez votre réseau."));
+    x.open("PUT", url); x.setRequestHeader("content-type", "application/octet-stream"); x.upload.onprogress = (e) => onProgress(e.loaded / f.size);
+    x.onload = () => (x.status < 300 ? ok() : fail()); x.onerror = fail; x.onabort = fail; signal.addEventListener("abort", () => x.abort()); x.send(f);
+  });
+}
+export function useUploads(conversationId: string) {
+  const [list, setList] = useState<Upload[]>([]), aborts = useRef(new Map<string, AbortController>());
+  useEffect(() => { const a = aborts.current; return () => a.forEach((c) => c.abort()); }, []);
+  const patch = (key: string, p: Partial<Upload>) => setList((l) => l.map((u) => (u.key === key ? { ...u, ...p } : u)));
+  const drop = (id: string) => void api(`/files/${id}`, "DELETE").catch(() => {});
+  const run = async (key: string, source: File) => {
+    const c = new AbortController(); aborts.current.set(key, c); let id = "";
+    try {
+      const r = await api<{ file: FileDto; url: string }>(`/conversations/${conversationId}/files`, "POST", { name: source.name, size: source.size, mime: source.type }); id = r.file.id;
+      if (c.signal.aborted) return drop(id);
+      await put(r.url, source, (progress) => patch(key, { progress }), c.signal);
+      patch(key, { file: await api<FileDto>(`/files/${id}`, "POST"), progress: 1 });
+    } catch (e) { if (id) drop(id); patch(key, { error: message(e) }); }
+  };
+  return {
+    list, busy: list.some((u) => !u.file && !u.error),
+    add: (files: Iterable<File>) => { const next = [...files].slice(0, FILES_PER_MESSAGE - list.length).map((source): Upload => ({ key: crypto.randomUUID(), source, progress: 0 })); setList((l) => [...l, ...next]); next.forEach((u) => void run(u.key, u.source)); },
+    retry: (u: Upload) => { patch(u.key, { error: undefined, progress: 0 }); void run(u.key, u.source); },
+    remove: (u: Upload) => { aborts.current.get(u.key)?.abort(); if (u.file) drop(u.file.id); setList((l) => l.filter((x) => x.key !== u.key)); },
+    take: () => { const f = list.flatMap((u) => (u.file ? [u.file] : [])); setList((l) => l.filter((u) => u.error)); return f; },
+  };
+}
+export const UploadList = ({ uploads }: { uploads: ReturnType<typeof useUploads> }) => uploads.list.length === 0 ? null : (
+  <ul className="mb-2 flex flex-wrap gap-2" aria-label="Fichiers à envoyer">{uploads.list.map((u) => (
+    <li key={u.key} className="relative flex w-64 max-w-full items-center gap-2 overflow-hidden rounded-lg border border-line bg-surface px-3 py-2 text-xs"><FileText className="h-4 w-4 shrink-0 text-link" />
+      <span className="min-w-0 flex-1"><b className="block truncate font-semibold">{u.source.name}</b><span className={u.error ? "block text-red-700 dark:text-red-300" : "text-ink-muted"} role={u.error ? "alert" : undefined}>{u.error ?? (u.file ? fileSize(u.source.size) : `Envoi… ${Math.round(u.progress * 100)} %`)}</span></span>
+      {u.error && <button type="button" onClick={() => uploads.retry(u)} aria-label={`Réessayer ${u.source.name}`}><RotateCcw className="h-4 w-4" /></button>}<button type="button" onClick={() => uploads.remove(u)} aria-label={`Retirer ${u.source.name}`}><X className="h-4 w-4" /></button>
+      {!u.file && !u.error && <span className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-brand-500 transition-transform" style={{ transform: `scaleX(${u.progress})` }} />}</li>))}</ul>
+);
+export const FileList = ({ files }: { files: FileDto[] }) => files.length === 0 ? null : (
+  <div className="mt-1 flex max-w-[680px] flex-wrap items-start gap-2" onClick={(e) => e.stopPropagation()}>{files.map((f) => f.image
+    // eslint-disable-next-line @next/next/no-img-element
+    ? <a key={f.id} href={`/api/v1/files/${f.id}`} title={`Télécharger ${f.name} (${fileSize(f.size)})`} className="block overflow-hidden rounded-xl border border-line"><img src={`/api/v1/files/${f.id}?apercu`} alt={f.name} loading="lazy" className="h-48 w-auto min-w-24 max-w-full bg-surface-muted object-contain" /></a>
+    : <a key={f.id} href={`/api/v1/files/${f.id}`} className="flex w-72 max-w-full items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm hover:bg-surface-muted"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-tint text-link"><FileText className="h-5 w-5" /></span><span className="min-w-0 flex-1"><b className="block truncate font-semibold">{f.name}</b><span className="text-xs text-ink-muted">{fileSize(f.size)}</span></span><Download className="h-4 w-4 shrink-0 text-ink-muted" /></a>)}</div>
+);

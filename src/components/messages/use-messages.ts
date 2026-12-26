@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, RequestError, message as text } from "@/lib/api";
-import type { MessageDto, MessagePage } from "@/lib/types";
+import type { FileDto, MessageDto, MessagePage } from "@/lib/types";
 import { useApp } from "@/components/shell/context";
 
-export interface Draft { clientId: string; body: string; replyToId?: string; at: string; error?: string }
+export interface Draft { clientId: string; body: string; replyToId?: string; files?: FileDto[]; at: string; error?: string }
 const load = (k: string): Draft[] => { try { return JSON.parse(localStorage.getItem(k) ?? "[]") as Draft[]; } catch { return []; } };
 const save = (k: string, d: Draft[]) => { try { if (d.length) localStorage.setItem(k, JSON.stringify(d.slice(-50))); else localStorage.removeItem(k); } catch { /* stockage refusé */ } };
 
@@ -40,7 +40,7 @@ export function useMessages(id: string) {
       for (let d = queue.current.find((x) => !x.error); d; d = queue.current.find((x) => !x.error)) {
         const cur = d;
         try {
-          const m = await api<MessageDto>(`/conversations/${id}/messages`, "POST", { clientId: cur.clientId, body: cur.body, replyToId: cur.replyToId });
+          const m = await api<MessageDto>(`/conversations/${id}/messages`, "POST", { clientId: cur.clientId, body: cur.body, replyToId: cur.replyToId, fileIds: cur.files?.map((f) => f.id) });
           merge([m]); put(queue.current.filter((x) => x.clientId !== cur.clientId));
         } catch (e) {
           // Réseau, serveur ou débit : on garde et on réessaie. Refus : on l'affiche.
@@ -64,7 +64,7 @@ export function useMessages(id: string) {
   return {
     messages, hasMore, ready, error, drafts: drafts.filter((d) => !known.has(d.clientId)), pull,
     older: async () => { const p = await api<MessagePage>(`/conversations/${id}/messages?before=${messages[0]!.seq}`); merge(p.messages); setHasMore(p.hasMore); },
-    send: (body: string, replyToId?: string) => { put([...queue.current, { clientId: crypto.randomUUID(), body, replyToId, at: new Date().toISOString() }]); void flush(); },
+    send: (body: string, replyToId?: string, files?: FileDto[]) => { put([...queue.current, { clientId: crypto.randomUUID(), body, replyToId, files, at: new Date().toISOString() }]); void flush(); },
     retry: (c: string) => { put(queue.current.map((x) => (x.clientId === c ? { ...x, error: undefined } : x))); void flush(); },
     discard: (c: string) => put(queue.current.filter((x) => x.clientId !== c)),
   };

@@ -4,6 +4,7 @@ import { mentionedIds, plainText } from "@/domain/text";
 import type { ConversationDto, MessageDto, MessagePage } from "@/lib/types";
 import type { Conversation, Prisma } from "@/generated/prisma/client";
 import type { Tx } from "./db";
+import { attachFiles, fileDto, sweepLater } from "./files";
 import { ApiError, forbidden, notFound } from "./http";
 import { pushMessage } from "./push";
 import { memberChannel, publish } from "./realtime";
@@ -40,8 +41,8 @@ export async function listConversations(tx: Tx, s: AppSession): Promise<Conversa
 }
 
 const include = {
-  sender: { select: { user: { select: { displayName: true } } } }, reactions: true,
-  replyTo: { include: { sender: { select: { user: { select: { displayName: true } } } } } },
+  sender: { select: { user: { select: { displayName: true } } } }, reactions: true, files: { orderBy: { position: "asc" } },
+  replyTo: { include: { files: { take: 1, orderBy: { position: "asc" } }, sender: { select: { user: { select: { displayName: true } } } } } },
 } satisfies Prisma.MessageInclude;
 type Row = Prisma.MessageGetPayload<{ include: typeof include }>;
 
@@ -55,9 +56,9 @@ async function toDto(tx: Tx, rows: Row[]): Promise<MessageDto[]> {
     return {
       id: r.id, clientId: r.clientId, seq: r.seq, rev: r.rev, senderId: r.senderId, senderName: r.sender.user.displayName, kind: r.kind, body: r.deletedAt ? "" : r.body,
       createdAt: r.createdAt.toISOString(), edited: !!r.editedAt, deleted: !!r.deletedAt,
-      replyTo: r.replyTo ? { id: r.replyTo.id, name: r.replyTo.sender.user.displayName, excerpt: r.replyTo.deletedAt ? "Message supprimé" : plainText(r.replyTo.body).slice(0, 120) } : null,
+      replyTo: r.replyTo ? { id: r.replyTo.id, name: r.replyTo.sender.user.displayName, excerpt: r.replyTo.deletedAt ? "Message supprimé" : plainText(r.replyTo.body).slice(0, 120) || (r.replyTo.files[0] ? `Fichier : ${r.replyTo.files[0].name}` : "") } : null,
       reactions: r.deletedAt ? [] : [...by].map(([emoji, who]) => ({ emoji, by: who })),
-      call: call ? { code: call.code, live: call.state === "LIVE" || call.state === "SCHEDULED", audioOnly: call.audioOnly } : null,
+      call: call ? { code: call.code, live: call.state === "LIVE" || call.state === "SCHEDULED", audioOnly: call.audioOnly } : null, files: r.deletedAt ? [] : r.files.map(fileDto),
     };
   });
 }
@@ -78,7 +79,7 @@ async function notify(tx: Tx, s: AppSession, id: string, version: number) {
   publish(members.map((m) => memberChannel(s.tenantId, m.membershipId)), { tenantId: s.tenantId, type: "message.changed", entityId: id, version });
 }
 
-export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { clientId: string; body: string; replyToId?: string; meetingId?: string }): Promise<MessageDto> {
+export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { clientId: string; body: string; replyToId?: string; meetingId?: string; fileIds?: string[] }): Promise<MessageDto> {
   const { member } = await access(tx, s, id);
   // Verrou de la conversation : numérotation continue et renvoi simultané sans doublon.
   await tx.$queryRaw`SELECT id FROM conversations WHERE id = ${id}::uuid FOR UPDATE`;
@@ -92,6 +93,7 @@ export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { client
   const row = await tx.message.create({ data: { tenantId: s.tenantId, conversationId: id, senderId: s.membershipId, kind: p.meetingId ? "CALL" : "TEXT", body: p.body, clientId: p.clientId, seq: c.lastSeq, rev: c.rev, replyToId: p.replyToId, meetingId: p.meetingId } });
   if (member) await tx.conversationMember.update({ where: { conversationId_membershipId: { conversationId: id, membershipId: s.membershipId } }, data: { lastReadSeq: c.lastSeq } });
   else await tx.conversationMember.create({ data: { tenantId: s.tenantId, conversationId: id, membershipId: s.membershipId, lastReadSeq: c.lastSeq } });
+  if (p.fileIds?.length) await attachFiles(tx, s, id, row.id, p.fileIds);
   await saveMentions(tx, s, id, row.id, p.body);
   await notify(tx, s, id, c.rev);
   pushMessage(s.tenantId, row.id);
@@ -127,6 +129,7 @@ export async function deleteMessage(tx: Tx, s: AppSession, id: string) {
   const { m, conv } = await visibleMessage(tx, s, id);
   if (m.senderId !== s.membershipId && !canManageConversation(s, conv)) throw forbidden("Vous ne pouvez supprimer que vos messages.");
   await touch(tx, s, m.conversationId, id, { body: "", deletedAt: new Date() });
+  if ((await tx.file.updateMany({ where: { messageId: id }, data: { state: "TRASH" } })).count) sweepLater(s.tenantId);
   return m.senderId !== s.membershipId;
 }
 export async function react(tx: Tx, s: AppSession, id: string, emoji: string) {
