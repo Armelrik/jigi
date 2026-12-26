@@ -49,9 +49,9 @@ export function Stage({ r, info, code, refresh }: { r: ReturnType<typeof useRoom
   const control = async (action: string, attendeeId?: string) => { setErr(""); try { await api(`/meetings/${info.meetingId}/control`, "POST", { action, attendeeId }); refresh(); } catch (e) { setErr(message(e)); } };
   const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices && "getDisplayMedia" in navigator.mediaDevices && roleOf(me) !== "GUEST";
   const cols = all.length <= 1 ? "grid-cols-1" : all.length <= 4 ? "grid-cols-2" : all.length <= 9 ? "grid-cols-2 md:grid-cols-3" : "grid-cols-3 md:grid-cols-4";
-  const ctl = "relative grid h-12 w-12 shrink-0 place-items-center rounded-full bg-navy-700 text-white transition hover:bg-navy-600 sm:h-14 sm:w-14", pill = "flex items-center gap-2 rounded-full bg-navy-800 px-3 py-1.5 text-xs font-medium sm:text-sm";
+  const ctl = "relative grid aspect-square min-w-0 max-w-12 flex-1 place-items-center rounded-full bg-navy-700 text-white transition hover:bg-navy-600 sm:max-w-14", pill = "flex items-center gap-2 rounded-full bg-navy-800 px-3 py-1.5 text-xs font-medium sm:text-sm";
   return (
-    <div className="dark flex h-dvh flex-col bg-navy-950 text-white">
+    <div className="dark flex h-dvh [color-scheme:dark] flex-col bg-navy-950 text-white">
       {remotes.map((p) => <Sound key={p.identity} p={p} />)}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         <div className="min-w-0 flex-1"><h1 className="truncate font-display text-lg font-bold">{info.title}</h1><p className="text-xs tabular-nums text-slate-300">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}{left !== null && left <= 5 && <span className="ml-2 text-sun-400">Fin dans {Math.max(left, 0)} min (limite de l&apos;offre)</span>}</p></div>
@@ -76,7 +76,7 @@ export function Stage({ r, info, code, refresh }: { r: ReturnType<typeof useRoom
               {info.me.isHost && <><button className="btn w-full bg-navy-600" onClick={() => control(info.locked ? "unlock" : "lock")}>{info.locked ? <><LockOpen className="h-4 w-4" />Déverrouiller la réunion</> : <><Lock className="h-4 w-4" />Verrouiller la réunion</>}</button><label className="flex items-center gap-2 px-1 text-sm"><input type="checkbox" className="h-4 w-4" checked={info.lobby} onChange={() => control(info.lobby ? "lobby_off" : "lobby_on")} />Salle d&apos;attente pour les invités</label></>}</div></>}
         </aside>}
       </div>
-      <footer className="flex items-center justify-center gap-2 px-2 py-3 sm:gap-3" style={{ paddingBottom: "max(.75rem, env(safe-area-inset-bottom))" }}>
+      <footer className="flex items-center justify-center gap-1.5 px-3 py-3 sm:gap-3" style={{ paddingBottom: "max(.75rem, env(safe-area-inset-bottom))" }}>
         <button className={cn(ctl, !me.isMicrophoneEnabled && "bg-white text-navy-950 hover:bg-slate-200")} onClick={r.toggleMic} aria-label={me.isMicrophoneEnabled ? "Couper le micro" : "Activer le micro"}>{me.isMicrophoneEnabled ? <Mic /> : <MicOff />}</button>
         {!info.audioOnly && <button className={cn(ctl, !me.isCameraEnabled && "bg-white text-navy-950 hover:bg-slate-200")} onClick={r.toggleCam} aria-label={me.isCameraEnabled ? "Couper la caméra" : "Activer la caméra"}>{me.isCameraEnabled ? <Video /> : <VideoOff />}</button>}
         {canShare && <button className={cn(ctl, me.isScreenShareEnabled && "bg-brand-500")} onClick={r.toggleScreen} aria-label={me.isScreenShareEnabled ? "Arrêter le partage" : "Partager l'écran"}><MonitorUp /></button>}
