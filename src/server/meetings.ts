@@ -12,6 +12,7 @@ import { access, refreshCall, sendMessage } from "./chat";
 import { newToken, sha256 } from "./crypto";
 import { db, withLookup, withTenant, type Tx } from "./db";
 import { translator } from "./i18n";
+import { cancelMissed } from "./missed";
 import { emailEnabled, sendEmail } from "./email";
 import { meetingUrl } from "./env";
 import { ApiError, forbidden, notFound } from "./http";
@@ -272,14 +273,14 @@ export async function controlMeeting(s: AppSession, id: string, action: Control,
   if (after.close) await closeRoom(after.room);
 }
 
-/** Coupe les sessions média d'un membre révoqué. */
+/** Coupe les sessions média d'un membre révoqué, et son e-mail encore programmé. */
 export async function evictMember(tenantId: string, membershipId: string) {
   const rows = await withTenant(tenantId, async (tx) => {
     const live = await tx.attendee.findMany({ where: { membershipId, meeting: { state: "LIVE" } }, include: { meeting: true } });
     await tx.attendee.updateMany({ where: { id: { in: live.map((l) => l.id) } }, data: { state: "REMOVED" } });
     return live;
   });
-  await Promise.all(rows.map((r) => kick(roomName(r.meeting), r.id)));
+  await Promise.all([...rows.map((r) => kick(roomName(r.meeting), r.id)), cancelMissed(tenantId, membershipId)]);
 }
 
 // ── Événements LiveKit ──────────────────────────────────────────────

@@ -255,6 +255,8 @@ model Membership {
   /// E-mail pour les mentions et messages privés non lus ; date du dernier envoi.
   notifyEmail   Boolean     @default(true) @map("notify_email")
   mailedAt      DateTime?   @map("mailed_at") @db.Timestamptz
+  /// Envoi programmé chez Brevo ; `mailedAt` est alors l'heure prévue.
+  mailId        String?     @map("mail_id")
   createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
   user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 

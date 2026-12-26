@@ -6,6 +6,7 @@ import type { Conversation, Prisma } from "@/generated/prisma/client";
 import type { Tx } from "./db";
 import { attachFiles, fileDto, sweepLater } from "./files";
 import { ApiError, forbidden, notFound } from "./http";
+import { cancelMissedMessage, scheduleMissed } from "./missed";
 import { pushMessage } from "./push";
 import { memberChannel, publish } from "./realtime";
 import type { AppSession } from "./session";
@@ -96,7 +97,7 @@ export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { client
   if (p.fileIds?.length) await attachFiles(tx, s, id, row.id, p.fileIds);
   await saveMentions(tx, s, id, row.id, p.body);
   await notify(tx, s, id, c.rev);
-  pushMessage(s.tenantId, row.id);
+  pushMessage(s.tenantId, row.id); scheduleMissed(s.tenantId, row.id);
   return (await toDto(tx, [await tx.message.findUniqueOrThrow({ where: { id: row.id }, include })]))[0]!;
 }
 
@@ -129,6 +130,7 @@ export async function deleteMessage(tx: Tx, s: AppSession, id: string) {
   const { m, conv } = await visibleMessage(tx, s, id);
   if (m.senderId !== s.membershipId && !canManageConversation(s, conv)) throw forbidden("Vous ne pouvez supprimer que vos messages.");
   await touch(tx, s, m.conversationId, id, { body: "", deletedAt: new Date() });
+  cancelMissedMessage(s.tenantId, m.conversationId, m.seq);
   if ((await tx.file.updateMany({ where: { messageId: id }, data: { state: "TRASH" } })).count) sweepLater(s.tenantId);
   return m.senderId !== s.membershipId;
 }

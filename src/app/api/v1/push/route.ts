@@ -2,6 +2,7 @@ import { z } from "zod";
 import { db, withTenant } from "@/server/db";
 import { emailEnabled } from "@/server/email";
 import { ApiError, authed, rateLimit } from "@/server/http";
+import { cancelMissedLater } from "@/server/missed";
 import { endpointAllowed, pushConfig } from "@/server/push";
 
 const Endpoint = z.string().max(1000);
@@ -14,6 +15,7 @@ export const GET = authed(({ s }) => withTenant(s.tenantId, async (tx) => {
 export const PATCH = authed(async ({ s, read }) => {
   const b = await read(z.object({ notify: z.enum(["ALL", "DIRECT", "NONE"]).optional(), preview: z.boolean().optional(), email: z.boolean().optional() }));
   await withTenant(s.tenantId, (tx) => tx.membership.update({ where: { id: s.membershipId }, data: { notify: b.notify, notifyPreview: b.preview, notifyEmail: b.email } }));
+  if (b.email === false || b.notify === "NONE") cancelMissedLater(s.tenantId, s.membershipId);
 });
 /** Associe cet appareil à la personne connectée. Un appareil n'appartient qu'à la dernière personne connectée dessus. */
 export const POST = authed(async ({ s, read }) => {

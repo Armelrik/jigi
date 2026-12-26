@@ -10,9 +10,13 @@ import { BASE, Client, invited, owner } from "./client";
 
 /** E-mails de messages non lus : second serveur Jigi avec e-mails actifs, dirigés vers un faux Brevo. */
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.APP_DATABASE_URL }) });
-interface Mail { to: { email: string }[]; subject: string; textContent: string }
-const mails: Mail[] = [], PORT = 3055, WITH = `http://localhost:${PORT}`; let app: ChildProcess;
-const fake = createServer((q, r) => { let b = ""; q.on("data", (c) => (b += c)); q.on("end", () => { mails.push(JSON.parse(b)); r.end("{}"); }); });
+interface Mail { id: string; scheduledAt?: string; to: { email: string }[]; subject: string; textContent: string }
+const mails: Mail[] = [], canceled: string[] = [], PORT = 3055, WITH = `http://localhost:${PORT}`; let app: ChildProcess, down = false;
+const fake = createServer((q, r) => { let b = ""; q.on("data", (c) => (b += c)); q.on("end", () => { 
+  if (q.method === "DELETE") { canceled.push(decodeURIComponent(q.url!.split("/").pop()!)); return r.writeHead(204).end(); }
+  if (down) return r.writeHead(500).end("{}");
+  const id = `<${randomUUID()}@essai>`; mails.push({ ...JSON.parse(b), id }); r.writeHead(201).end(JSON.stringify({ messageId: id }));
+ }); });
 before(async () => {
   await new Promise<void>((ok) => fake.listen(0, ok));
   app = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { stdio: "ignore", env: { ...process.env, BREVO_API_KEY: "essai", BREVO_API_URL: `http://localhost:${(fake.address() as AddressInfo).port}`, NODE_USE_ENV_PROXY: "" } });
@@ -41,6 +45,27 @@ test("mention et message privé non lus : un e-mail groupé, sans le texte, une 
   const url = new URL(/https?:\/\/\S+/.exec(to(q!)[0]!.textContent)![0]); const r = await q!.raw(BASE + url.pathname + url.search); assert.equal(r.status, 303); assert.match(r.headers.get("location")!, /^\/messages\/[0-9a-f-]{36}$/);
   // Même deux heures plus tard, un message déjà signalé ne l'est pas de nouveau.
   await as(org, (tx) => tx.$executeRaw`UPDATE memberships SET mailed_at = now() - interval '3 hours'`); await wait(60_000); await age(org, 200); const n = mails.length; await poke(a); assert.equal(mails.length, n);
+});
+/** Appel au serveur dont les e-mails sont actifs. */
+const on = async (c: Client, method: string, path: string, body?: unknown) => { const r = await c.raw(`${WITH}/api/v1${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) }); assert.equal(r.status, 200, `${method} ${path}`); return r.json(); };
+const away = (org: string) => as(org, (tx) => tx.$executeRaw`UPDATE memberships SET last_seen_at = now() - interval '1 hour'`);
+test("personne absente : e-mail programmé à 30 min dès la mention, puis annulé si elle lit, refuse, part, ou si le message est supprimé", async () => {
+  await Promise.all(["rien", "lu", "refus", "retrait", "supprimé", "en ligne", "sans mention"].map(async (what) => {
+    const { a, p: [m], org, general, ids } = await team(), id = ids.get("Mention Test")!; if (what === "en ligne") await m!.ok("GET", "/me"); else await away(org);
+    const sent = await on(a, "POST", `/conversations/${general}/messages`, msg(what === "sans mention" ? "Bonjour" : `${at("Mention Test", id)} secret 4242`)); await wait(900);
+    const got = to(m!); if (what === "en ligne" || what === "sans mention") return assert.equal(got.length, 0, what);
+    assert.equal(got.length, 1, what); const delay = (Date.parse(got[0]!.scheduledAt!) - Date.now()) / 60_000; assert.ok(delay > 28 && delay <= 30, `${delay}`); assert.ok(!got[0]!.textContent.includes("4242"));
+    // Une seconde mention dans les 2 h n'ajoute pas d'e-mail.
+    if (what === "rien") { await on(a, "POST", `/conversations/${general}/messages`, msg(at("Mention Test", id))); await wait(900); }
+    if (what === "lu") await on(m!, "POST", `/conversations/${general}/read`, { seq: sent.seq }); if (what === "refus") await on(m!, "PATCH", "/push", { email: false });
+    if (what === "retrait") await on(a, "DELETE", `/members/${id}`); if (what === "supprimé") await on(a, "DELETE", `/messages/${sent.id}`); await wait(900);
+    assert.equal(to(m!).length, 1, what); assert.equal(canceled.includes(got[0]!.id), what !== "rien", what);
+    if (what === "lu") { await away(org); await on(a, "POST", `/conversations/${general}/messages`, msg(at("Mention Test", id))); await wait(900); assert.equal(to(m!).length, 2, "une nouvelle mention est de nouveau signalée"); }
+  }));
+});
+test("Brevo en panne à la programmation : le rattrapage prend le relais", async () => {
+  const { a, p: [m], org, general, ids } = await team(); await away(org); down = true; await on(a, "POST", `/conversations/${general}/messages`, msg(at("Mention Test", ids.get("Mention Test")!))); await wait(900); down = false; assert.equal(to(m!).length, 0);
+  await age(org, 45); await poke(a); assert.equal(to(m!).length, 1); assert.equal(to(m!)[0]!.scheduledAt, undefined);
 });
 test("ni trop récent, ni trop ancien, ni lu, ni supprimé, ni personne en ligne ; rien pour une autre organisation", async () => {
   const cases = await Promise.all(["récent", "ancien", "lu", "supprimé", "en ligne", "témoin"].map(async (what) => {
