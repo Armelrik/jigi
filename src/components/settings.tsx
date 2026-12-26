@@ -13,6 +13,7 @@ interface Org { name: string; timezone: string; plan: string; room: number; maxD
 const ACTION: Record<string, string> = {
   "organization.create": "Espace créé", "organization.update": "Espace modifié", "member.join": "Arrivée d'un membre", "member.invite": "Invitation créée", "member.invite_cancel": "Invitation annulée", "member.role": "Rôle modifié", "member.revoke": "Membre retiré", "member.kudi_suspend": "Accès coupé depuis Kudi", "member.owner_takeover": "Propriété reprise par un administrateur Kudi",
   "channel.create": "Canal créé", "channel.member_add": "Ajout dans un canal", "channel.member_remove": "Départ d'un canal", "message.moderate": "Message supprimé par un responsable", "meeting.create": "Réunion créée", "meeting.update": "Réunion modifiée", "meeting.cancel": "Réunion annulée", "meeting.start": "Réunion démarrée", "meeting.end": "Réunion terminée",
+  "daily.create": "Daily créé", "daily.update": "Daily modifié", "action.assign": "Action confiée", "action.delete": "Action supprimée",
   "meeting.admit": "Participant admis", "meeting.deny": "Participant refusé", "meeting.remove": "Participant exclu", "meeting.cohost": "Co-hôte nommé", "meeting.lock": "Réunion verrouillée", "meeting.unlock": "Réunion déverrouillée", "meeting.lobby_on": "Salle d'attente activée", "meeting.lobby_off": "Salle d'attente désactivée",
 };
 function Form({ children, onSave }: { children: React.ReactNode; onSave: (f: Record<string, string>) => Promise<unknown> }) {

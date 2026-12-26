@@ -38,12 +38,18 @@ async function toDto(tx: Tx, s: AppSession, rows: Row[]): Promise<MeetingDto[]> 
 }
 
 /** Réunions de la personne : hôte, conviée, ou déjà participante. Les autres restent invisibles. */
+const mineOnly = (s: AppSession): Prisma.MeetingWhereInput => ({ OR: [{ hostId: s.membershipId }, { invites: { some: { membershipId: s.membershipId } } }, { attendees: { some: { membershipId: s.membershipId, state: "ADMITTED" } } }] });
 export async function listMeetings(tx: Tx, s: AppSession, scope: "upcoming" | "past") {
-  const mine: Prisma.MeetingWhereInput = { OR: [{ hostId: s.membershipId }, { invites: { some: { membershipId: s.membershipId } } }, { attendees: { some: { membershipId: s.membershipId, state: "ADMITTED" } } }] };
+  const mine = mineOnly(s);
   const rows = await tx.meeting.findMany({
     where: { AND: [mine, scope === "upcoming" ? { state: { in: ["SCHEDULED", "LIVE"] }, OR: [{ state: "LIVE", startedAt: { gte: new Date(Date.now() - 12 * 3_600_000) } }, { startAt: { gte: new Date(Date.now() - 6 * 3_600_000) } }] } : { state: { in: ["ENDED", "CANCELED"] } }] },
     include, orderBy: { startAt: scope === "upcoming" ? "asc" : "desc" }, take: 50,
   });
+  return toDto(tx, s, rows);
+}
+
+export async function calendar(tx: Tx, s: AppSession, from: Date, to: Date) {
+  const rows = await tx.meeting.findMany({ where: { AND: [{ kind: "SCHEDULED", state: { not: "CANCELED" }, startAt: { gte: from, lt: to } }, mineOnly(s)] }, include, orderBy: { startAt: "asc" }, take: 500 });
   return toDto(tx, s, rows);
 }
 
@@ -105,7 +111,8 @@ export async function updateMeeting(s: AppSession, id: string, p: { title?: stri
     const m = await ownMeeting(tx, s, id);
     if (m.hostId !== s.membershipId) throw forbidden("Seul l'organisateur peut modifier la réunion.");
     if (m.state !== "SCHEDULED") throw new ApiError(409, "state", "Cette réunion a déjà commencé ou est terminée.");
-    const row = await tx.meeting.update({ where: { id }, include, data: p.cancel ? { state: "CANCELED", endedAt: new Date() } : { title: p.title, description: p.description, startAt: p.startAt ? new Date(p.startAt) : undefined, durationMin: p.durationMin } });
+    if (p.startAt && !p.cancel && new Date(p.startAt).getTime() < Date.now() - 5 * 60_000) throw new ApiError(422, "past", "La date choisie est déjà passée.");
+    const row = await tx.meeting.update({ where: { id }, include, data: p.cancel ? { state: "CANCELED", endedAt: new Date() } : { title: p.title, description: p.description === undefined ? undefined : p.description || null, startAt: p.startAt ? new Date(p.startAt) : undefined, durationMin: p.durationMin } });
     // Une nouvelle date redemande une réponse.
     if (p.startAt && !p.cancel) await tx.meetingInvite.updateMany({ where: { meetingId: id }, data: { response: "PENDING" } });
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: p.cancel ? "meeting.cancel" : "meeting.update", target: id });

@@ -1,0 +1,124 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { canAnswer, localDay, weekday, zonedInstant } from "@/domain/daily";
+import type { ActionDto, DailyDto, DailyRunDto } from "@/lib/types";
+import type { Conversation, Daily, Prisma } from "@/generated/prisma/client";
+import { audit } from "./audit";
+import { access, canManageConversation, sendMessage } from "./chat";
+import type { Tx } from "./db";
+import { ApiError, forbidden, notFound } from "./http";
+import type { AppSession } from "./session";
+
+/** Responsable du Daily : créateur du canal, administrateur, ou responsable membre du canal. */
+const manages = (s: AppSession, c: Conversation) => canManageConversation(s, c) || (c.kind === "CHANNEL" && s.role === "MANAGER");
+const date = (day: string) => new Date(`${day}T00:00:00Z`), iso = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Un Daily n'est visible que des membres du canal, même si le canal est public. */
+async function open(tx: Tx, s: AppSession, id: string) {
+  const d = await tx.daily.findUnique({ where: { id } });
+  if (!d) throw notFound("Daily");
+  const { conv, member } = await access(tx, s, d.conversationId).catch(() => { throw notFound("Daily"); });
+  if (!member) throw notFound("Daily");
+  return { d, conv, manager: manages(s, conv) };
+}
+const today = (d: Pick<Daily, "timezone" | "days" | "active">, now = new Date()) => { const day = localDay(now, d.timezone); return { day, planned: d.active && d.days.includes(weekday(day)) }; };
+
+export async function listDailies(tx: Tx, s: AppSession): Promise<DailyDto[]> {
+  const rows = await tx.daily.findMany({ where: { conversation: { members: { some: { membershipId: s.membershipId } } } }, include: { conversation: { include: { _count: { select: { members: { where: { membership: { status: "ACTIVE" } } } } } } } }, orderBy: { createdAt: "asc" } });
+  return Promise.all(rows.map(async (d) => {
+    const { day, planned } = today(d), run = await tx.dailyRun.findUnique({ where: { dailyId_day: { dailyId: d.id, day: date(day) } }, include: { responses: { select: { membershipId: true } } } });
+    return {
+      id: d.id, conversationId: d.conversationId, channel: d.conversation.name ?? "", days: d.days, dueTime: d.dueTime, timezone: d.timezone, questions: d.questions, active: d.active, canManage: manages(s, d.conversation),
+      today: planned ? { dueAt: (run?.dueAt ?? zonedInstant(day, d.dueTime, d.timezone)).toISOString(), answered: run?.responses.length ?? 0, members: d.conversation._count.members, mine: !!run?.responses.some((r) => r.membershipId === s.membershipId) } : null,
+    };
+  }));
+}
+
+export interface DailyInput { days: number[]; dueTime: string; timezone: string; questions: string[]; active?: boolean }
+export async function createDaily(tx: Tx, s: AppSession, conversationId: string, p: DailyInput) {
+  const { conv, member } = await access(tx, s, conversationId);
+  if (!member || !manages(s, conv)) throw forbidden("Seul un responsable de ce canal peut y créer un Daily.");
+  if (await tx.daily.findFirst({ where: { conversationId } })) throw new ApiError(409, "exists", "Ce canal a déjà un Daily.");
+  const d = await tx.daily.create({ data: { ...p, tenantId: s.tenantId, conversationId, createdBy: s.membershipId } });
+  await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "daily.create", target: d.id });
+  return { id: d.id };
+}
+export async function updateDaily(tx: Tx, s: AppSession, id: string, p: Partial<DailyInput>) {
+  if (!(await open(tx, s, id)).manager) throw forbidden();
+  await tx.daily.update({ where: { id }, data: p });
+  await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "daily.update", target: id });
+}
+
+export async function readRun(tx: Tx, s: AppSession, id: string, asked?: string): Promise<DailyRunDto> {
+  const { d, conv, manager } = await open(tx, s, id), now = today(d), day = asked ?? now.day;
+  const [run, history, members, actions] = await Promise.all([
+    tx.dailyRun.findUnique({ where: { dailyId_day: { dailyId: id, day: date(day) } }, include: { responses: { include: { membership: { include: { user: true } } }, orderBy: { updatedAt: "asc" } } } }),
+    tx.dailyRun.findMany({ where: { dailyId: id }, orderBy: { day: "desc" }, take: 30, select: { day: true } }),
+    tx.conversationMember.findMany({ where: { conversationId: conv.id, membership: { status: "ACTIVE" } }, include: { membership: { include: { user: true } } } }),
+    tx.action.findMany({ where: { dailyId: id, OR: [{ status: { not: "DONE" } }, { doneAt: { gte: new Date(Date.now() - 14 * 86_400_000) } }] }, include: actionInclude, orderBy: [{ status: "asc" }, { dueOn: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }] }),
+  ]);
+  const isToday = day === now.day, dueAt = run?.dueAt ?? zonedInstant(day, d.dueTime, d.timezone), mine = run?.responses.find((r) => r.membershipId === s.membershipId), answered = new Set(run?.responses.map((r) => r.membershipId));
+  return {
+    id, channel: conv.name ?? "", conversationId: conv.id, day, isToday, planned: !!run || (isToday && now.planned), dueAt: dueAt.toISOString(), canManage: manager,
+    canAnswer: (!!run || now.planned) && d.active && canAnswer({ isToday, dueAt, answered: !!mine }), questions: run?.questions ?? d.questions, mine: mine ? { absent: mine.absent, answers: mine.answers } : null,
+    responses: (run?.responses ?? []).map((r) => ({ memberId: r.membershipId, name: r.membership.user.displayName, absent: r.absent, answers: r.answers, at: r.updatedAt.toISOString() })),
+    // Une personne arrivée depuis n'était pas attendue ce jour-là.
+    missing: members.filter((m) => !answered.has(m.membershipId) && (isToday || m.joinedAt < dueAt)).map((m) => m.membership.user.displayName),
+    members: members.map((m) => ({ id: m.membershipId, name: m.membership.user.displayName })), history: history.map((h) => iso(h.day)), actions: actions.map((a) => actionDto(a, s, manager)),
+  };
+}
+
+export async function answer(tx: Tx, s: AppSession, id: string, p: { absent: boolean; answers: string[] }) {
+  const { d } = await open(tx, s, id), { day, planned } = today(d), key = { dailyId_day: { dailyId: id, day: date(day) } };
+  if (!planned) throw new ApiError(409, "closed", "Pas de Daily prévu aujourd'hui.");
+  await tx.dailyRun.createMany({ data: [{ id: randomUUID(), tenantId: s.tenantId, dailyId: id, day: date(day), dueAt: zonedInstant(day, d.dueTime, d.timezone), questions: d.questions }], skipDuplicates: true });
+  const run = await tx.dailyRun.findUniqueOrThrow({ where: key }), who = { runId_membershipId: { runId: run.id, membershipId: s.membershipId } };
+  const before = await tx.dailyResponse.findUnique({ where: who });
+  if (!canAnswer({ isToday: true, dueAt: run.dueAt, answered: !!before })) throw new ApiError(409, "closed", "Le Daily est clos : votre réponse ne peut plus être modifiée.");
+  if (!p.absent && (p.answers.length !== run.questions.length || !p.answers.some(Boolean))) throw new ApiError(422, "invalid", p.answers.length === run.questions.length ? "Répondez à au moins une question." : "Les questions ont changé. Rechargez la page.");
+  const data = { absent: p.absent, answers: p.absent ? [] : p.answers, updatedAt: new Date() };
+  await tx.dailyResponse.upsert({ where: who, create: { ...data, tenantId: s.tenantId, runId: run.id, membershipId: s.membershipId }, update: data });
+}
+/** Le responsable relit et corrige le récapitulatif, puis le publie dans le canal. */
+export async function publishRecap(tx: Tx, s: AppSession, id: string, p: { clientId: string; text: string }) {
+  const { d, manager } = await open(tx, s, id);
+  if (!manager) throw forbidden();
+  await sendMessage(tx, s, d.conversationId, { clientId: p.clientId, body: p.text });
+}
+
+// ── Actions ─────────────────────────────────────────────────────────
+
+const actionInclude = { assignee: { include: { user: { select: { displayName: true } } } }, daily: { include: { conversation: { select: { name: true } } } } } satisfies Prisma.ActionInclude;
+const actionDto = (a: Prisma.ActionGetPayload<{ include: typeof actionInclude }>, s: AppSession, manager: boolean): ActionDto => ({ id: a.id, dailyId: a.dailyId, channel: a.daily.conversation.name ?? "", title: a.title, assigneeId: a.assigneeId, assignee: a.assignee.user.displayName, dueOn: a.dueOn ? iso(a.dueOn) : null, status: a.status, canManage: manager, canUpdate: manager || a.assigneeId === s.membershipId });
+export async function myActions(tx: Tx, s: AppSession) {
+  const rows = await tx.action.findMany({ where: { assigneeId: s.membershipId, status: { not: "DONE" }, daily: { conversation: { members: { some: { membershipId: s.membershipId } } } } }, include: actionInclude, orderBy: [{ dueOn: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }], take: 50 });
+  return rows.map((a) => actionDto(a, s, false));
+}
+export interface ActionInput { title: string; assigneeId: string; dueOn?: string | null }
+async function assignable(tx: Tx, conversationId: string, membershipId: string) {
+  if (!(await tx.conversationMember.findFirst({ where: { conversationId, membershipId, membership: { status: "ACTIVE" } } }))) throw new ApiError(422, "assignee", "Choisissez un membre du canal.");
+}
+export async function createAction(tx: Tx, s: AppSession, dailyId: string, p: ActionInput) {
+  const { d, manager } = await open(tx, s, dailyId);
+  if (!manager) throw forbidden("Seul un responsable du Daily peut confier une action.");
+  await assignable(tx, d.conversationId, p.assigneeId);
+  const a = await tx.action.create({ data: { tenantId: s.tenantId, dailyId, title: p.title, assigneeId: p.assigneeId, dueOn: p.dueOn ? date(p.dueOn) : null, createdBy: s.membershipId } });
+  await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "action.assign", target: a.id, detail: { to: p.assigneeId } });
+  return { id: a.id };
+}
+export async function updateAction(tx: Tx, s: AppSession, id: string, p: Partial<ActionInput> & { status?: "TODO" | "DOING" | "DONE" }) {
+  const a = await tx.action.findUnique({ where: { id } });
+  if (!a) throw notFound("Action");
+  const { d, manager } = await open(tx, s, a.dailyId).catch(() => { throw notFound("Action"); });
+  // La personne chargée de l'action en change l'état, rien d'autre.
+  if (!manager && (a.assigneeId !== s.membershipId || p.title !== undefined || p.assigneeId !== undefined || p.dueOn !== undefined)) throw forbidden();
+  if (p.assigneeId && p.assigneeId !== a.assigneeId) { await assignable(tx, d.conversationId, p.assigneeId); await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "action.assign", target: id, detail: { from: a.assigneeId, to: p.assigneeId } }); }
+  await tx.action.update({ where: { id }, data: { title: p.title, assigneeId: p.assigneeId, dueOn: p.dueOn === undefined ? undefined : p.dueOn ? date(p.dueOn) : null, status: p.status, doneAt: p.status === undefined ? undefined : p.status === "DONE" ? new Date() : null } });
+}
+export async function deleteAction(tx: Tx, s: AppSession, id: string) {
+  const a = await tx.action.findUnique({ where: { id } });
+  if (!a) throw notFound("Action");
+  if (!(await open(tx, s, a.dailyId).catch(() => { throw notFound("Action"); })).manager) throw forbidden();
+  await tx.action.delete({ where: { id } });
+  await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "action.delete", target: id });
+}

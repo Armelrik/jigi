@@ -6,6 +6,17 @@ export interface ConversationDto {
   unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean;
 }
 export interface FileDto { id: string; name: string; size: number; image: boolean }
+export interface SharedFileDto extends FileDto { by: string; at: string; conversationId: string; where: string }
+export interface DailyDto {
+  id: string; conversationId: string; channel: string; days: number[]; dueTime: string; timezone: string; questions: string[]; active: boolean; canManage: boolean;
+  /** Null si rien n'est prévu aujourd'hui. */
+  today: { dueAt: string; answered: number; members: number; mine: boolean } | null;
+}
+export interface ActionDto { id: string; dailyId: string; channel: string; title: string; assigneeId: string; assignee: string; dueOn: string | null; status: "TODO" | "DOING" | "DONE"; canManage: boolean; canUpdate: boolean }
+export interface DailyRunDto {
+  id: string; channel: string; conversationId: string; day: string; isToday: boolean; planned: boolean; dueAt: string; canManage: boolean; canAnswer: boolean; questions: string[]; mine: { absent: boolean; answers: string[] } | null;
+  responses: { memberId: string; name: string; absent: boolean; answers: string[]; at: string }[]; missing: string[]; members: { id: string; name: string }[]; history: string[]; actions: ActionDto[];
+}
 export interface MessageDto {
   id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL"; body: string;
   createdAt: string; edited: boolean; deleted: boolean; replyTo: { id: string; name: string; excerpt: string } | null;

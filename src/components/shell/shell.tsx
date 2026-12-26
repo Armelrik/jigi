@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Bell, CalendarDays, Check, ChevronDown, ExternalLink, Hash, Home, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Phone, Search, Settings, Sun, Users, Video, X } from "lucide-react";
+import { Bell, CalendarDays, Check, ChevronDown, ClipboardCheck, ExternalLink, FolderOpen, Hash, Home, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Phone, Search, Settings, Sun, Users, Video, X } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { Avatar, Badge, PRESENCE } from "@/components/ui";
 import { ROLE_LABEL } from "@/domain/roles";
@@ -11,10 +11,11 @@ import { cn } from "@/lib/cn";
 import { disablePush } from "@/lib/push";
 import { range, time } from "@/lib/format";
 import type { MeDto, MeetingDto, Person } from "@/lib/types";
-import { AppProvider, useApp, useConversations, useMeetings } from "./context";
+import { AppProvider, useApp, useConversations, useDailies, useMeetings } from "./context";
 
 const NAV = [
   { href: "/", label: "Accueil", icon: Home }, { href: "/messages", label: "Messages", icon: MessageCircle }, { href: "/reunions", label: "Réunions", icon: Video },
+  { href: "/agenda", label: "Agenda", icon: CalendarDays }, { href: "/daily", label: "Daily", icon: ClipboardCheck }, { href: "/documents", label: "Documents", icon: FolderOpen },
   { href: "/contacts", label: "Contacts", icon: Users }, { href: "/parametres", label: "Paramètres", icon: Settings },
 ];
 const active = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
@@ -31,7 +32,7 @@ function useDismiss(open: boolean, close: () => void) {
 }
 
 function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const path = usePathname(), { me } = useApp(), { data: convs = [] } = useConversations();
+  const path = usePathname(), { me } = useApp(), { data: convs = [] } = useConversations(), { data: dailies = [] } = useDailies(), due = dailies.filter((d) => d.today && !d.today.mine).length;
   const unread = convs.reduce((n, c) => n + c.unread, 0), mentions = convs.some((c) => c.mentions > 0 || (c.kind === "DM" && c.unread > 0));
   return (<>
     {open && <div className="fixed inset-0 z-30 bg-navy-950/60 lg:hidden" onClick={onClose} />}
@@ -41,7 +42,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
         {NAV.map((n) => (
           <div key={n.href} className={cn(n.href === "/parametres" && "mt-3 border-t border-navy-700 pt-3")}>
             <Link href={n.href} onClick={onClose} aria-current={active(path, n.href) ? "page" : undefined} className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition", active(path, n.href) ? "bg-brand-500 text-white" : "text-slate-300 hover:bg-navy-800 hover:text-white")}>
-              <n.icon className="h-[18px] w-[18px]" /><span className="flex-1">{n.label}</span>{n.href === "/messages" && <Badge n={unread} strong={mentions} />}
+              <n.icon className="h-[18px] w-[18px]" /><span className="flex-1">{n.label}</span>{n.href === "/messages" && <Badge n={unread} strong={mentions} />}{n.href === "/daily" && <Badge n={due} />}
             </Link>
           </div>
         ))}
@@ -135,7 +136,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
               <p className="truncate px-3 pb-2 pt-1 text-xs text-ink-muted">{me.user.email}</p>
               {([["AUTO", "online"], ["BUSY", "busy"], ["DND", "dnd"]] as const).map(([value, k]) => <button key={value} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-surface-muted" onClick={async () => { await api("/me", "PATCH", { presence: value }); refreshMe(); setOpen(false); }}><span className={cn("h-2.5 w-2.5 rounded-full", PRESENCE[k].color)} /><span className="flex-1 text-left">{PRESENCE[k].label}</span>{me.presence === value && <Check className="h-4 w-4 text-link" />}</button>)}
               <div className="my-1 border-t border-line" />
-              <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-red-700 hover:bg-red-500/10 dark:text-red-300" onClick={async () => { await disablePush(true).catch(() => {}); await api("/auth/logout", "POST"); try { Object.keys(localStorage).filter((k) => k.startsWith("jigi-outbox:")).forEach((k) => localStorage.removeItem(k)); } catch { /* stockage refusé */ } location.assign("/connexion"); }}><LogOut className="h-4 w-4" />Se déconnecter</button>
+              <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-red-700 hover:bg-red-500/10 dark:text-red-300" onClick={async () => { await disablePush(true).catch(() => {}); await api("/auth/logout", "POST"); try { Object.keys(localStorage).filter((k) => /^jigi-(outbox|brouillon):/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* stockage refusé */ } location.assign("/connexion"); }}><LogOut className="h-4 w-4" />Se déconnecter</button>
             </div>
           )}
         </div>

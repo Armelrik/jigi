@@ -13,8 +13,8 @@ export function cleanName(raw: string): string {
   return n.slice(0, 150 - ext.length) + ext;
 }
 /** Seules ces images s'affichent dans la conversation ; tout le reste se télécharge (SVG et HTML compris). */
-const IMAGES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-export const isImage = (mime: string) => IMAGES.has(mime);
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+export const isImage = (mime: string) => IMAGE_TYPES.includes(mime);
 export const cleanMime = (m: string) => (/^[\w.+-]+\/[\w.+-]+$/.test(m) ? m.toLowerCase() : "application/octet-stream");
 export const disposition = (name: string) => `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 export function fileSize(n: number): string {

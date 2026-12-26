@@ -1,9 +1,9 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { after } from "next/server";
-import { FILE_MAX, cleanMime, cleanName, disposition, fileSize, isBlocked, isImage } from "@/domain/files";
+import { FILE_MAX, IMAGE_TYPES, cleanMime, cleanName, disposition, fileSize, isBlocked, isImage } from "@/domain/files";
 import { PLANS } from "@/domain/plans";
-import type { FileDto } from "@/lib/types";
+import type { FileDto, SharedFileDto } from "@/lib/types";
 import { access } from "./chat";
 import { withTenant, type Tx } from "./db";
 import { ApiError, forbidden, notFound } from "./http";
@@ -83,4 +83,17 @@ export async function sweep(tenantId: string) {
 }
 export function sweepLater(tenantId: string) {
   if (storageConfig()) after(async () => { try { await sweep(tenantId); } catch (e) { console.error(JSON.stringify({ at: "files", error: (e as Error).name })); } });
+}
+
+/** Fichiers partagés dans les conversations de la personne, du plus récent au plus ancien. */
+export async function listFiles(tx: Tx, s: AppSession, p: { q: string; kind?: "images" | "documents"; before?: Date }): Promise<{ files: SharedFileDto[]; more: boolean }> {
+  const PAGE = 40;
+  const rows = await tx.file.findMany({
+    where: {
+      state: "READY", message: { is: { deletedAt: null } }, ...(p.before ? { createdAt: { lt: p.before } } : {}), ...(p.q ? { name: { contains: p.q, mode: "insensitive" } } : {}), ...(p.kind === "images" ? { mime: { in: IMAGE_TYPES } } : p.kind ? { mime: { notIn: IMAGE_TYPES } } : {}),
+      conversation: { OR: [{ members: { some: { membershipId: s.membershipId } } }, { kind: "CHANNEL", visibility: "PUBLIC" }] },
+    },
+    include: { uploader: { include: { user: { select: { displayName: true } } } }, conversation: { include: { members: { where: { membershipId: { not: s.membershipId } }, take: 1, include: { membership: { include: { user: { select: { displayName: true } } } } } } } } }, orderBy: { createdAt: "desc" }, take: PAGE + 1,
+  });
+  return { more: rows.length > PAGE, files: rows.slice(0, PAGE).map((f) => ({ ...fileDto(f), by: f.uploader.user.displayName, at: f.createdAt.toISOString(), conversationId: f.conversationId, where: f.conversation.kind === "DM" ? f.conversation.members[0]?.membership.user.displayName ?? "Discussion" : `#${f.conversation.name}` })) };
 }
