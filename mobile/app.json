@@ -2,9 +2,9 @@
   "expo": {
     "name": "Jigi", "slug": "jigi", "scheme": "jigi", "version": "0.1.0", "orientation": "portrait", "icon": "./assets/icon.png", "userInterfaceStyle": "automatic",
     "ios": { "supportsTablet": true, "bundleIdentifier": "com.erpkudi.jigi" },
-    "android": { "package": "com.erpkudi.jigi", "adaptiveIcon": { "backgroundColor": "#0B1020", "foregroundImage": "./assets/icon.png" }, "predictiveBackGestureEnabled": false },
+    "android": { "package": "com.erpkudi.jigi", "adaptiveIcon": { "backgroundColor": "#0B1020", "foregroundImage": "./assets/icon-android.png" }, "predictiveBackGestureEnabled": false },
     "plugins": ["expo-router", "expo-secure-store", ["expo-audio", { "microphonePermission": "Jigi utilise le micro pour vos messages vocaux.", "enableBackgroundPlayback": false }]],
     "experiments": { "typedRoutes": true },
-    "extra": { "apiUrl": "https://jigi.erpkudi.com" }
+    "extra": { "apiUrl": "https://jigi.erpkudi.com", "eas": { "projectId": "ef672ba0-b269-4eac-87cc-7b507d8b23eb" } }
   }
 }
