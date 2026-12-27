@@ -36,6 +36,8 @@ function sameOrigin(req: Request) {
   // Cookies SameSite=Lax + contrôle d'origine sur toute écriture. L'application mobile envoie un jeton porteur, sans cookie.
   if (req.method === "GET" || req.headers.get("authorization")) return true;
   const origin = req.headers.get("origin");
+  // Connexion depuis l'application, avant tout jeton : un téléphone n'envoie ni origine ni Sec-Fetch-Site, un navigateur toujours l'un des deux.
+  if (origin === null) return !req.headers.get("sec-fetch-site") && !/(^|;\s*)(__Host-)?jigi_/.test(req.headers.get("cookie") ?? "");
   return !!origin && URL.canParse(origin) && (origin === new URL(appUrl()).origin || new URL(origin).host === req.headers.get("host"));
 }
 

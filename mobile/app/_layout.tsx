@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { setAudioModeAsync } from "expo-audio";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, View } from "react-native";
@@ -12,10 +14,14 @@ function Root() {
   if (!me && offline) return <View style={{ flex: 1, justifyContent: "center", padding: 32, gap: 16, backgroundColor: c.canvas }}><T size={22} bold>{t("Pas de connexion")}</T><T soft>{t("Votre compte reste enregistré. Réessayez dès que le réseau revient.")}</T><Button title={t("Réessayer")} onPress={() => void reload()} /></View>;
   const stack = (
     <Stack key={lang()} screenOptions={{ headerStyle: { backgroundColor: c.surface }, headerTintColor: BRAND, headerTitleStyle: { color: c.ink }, contentStyle: { backgroundColor: c.canvas }, headerBackButtonDisplayMode: "minimal" }}>
-      <Stack.Protected guard={!!me}><Stack.Screen name="(onglets)" options={{ headerShown: false }} /><Stack.Screen name="conversation/[id]" options={{ title: "" }} /></Stack.Protected>
+      <Stack.Protected guard={!!me}><Stack.Screen name="(onglets)" options={{ headerShown: false }} /><Stack.Screen name="conversation/[id]" options={{ title: "" }} /><Stack.Screen name="reunions" options={{ title: t("Réunions passées") }} /><Stack.Screen name="reunion/[id]" options={{ title: t("Réunion") }} /></Stack.Protected>
       <Stack.Protected guard={!me}><Stack.Screen name="connexion" options={{ headerShown: false }} /></Stack.Protected>
     </Stack>
   );
   return me ? <PhotosProvider key={me.membershipId}>{stack}</PhotosProvider> : stack;
 }
-export default function Layout() { return <SessionProvider><StatusBar style="auto" /><Root /></SessionProvider>; }
+export default function Layout() {
+  // Une écoute demandée s'entend même si le téléphone est en silencieux.
+  useEffect(() => { void setAudioModeAsync({ playsInSilentMode: true }).catch(() => {}); }, []);
+  return <SessionProvider><StatusBar style="auto" /><Root /></SessionProvider>;
+}

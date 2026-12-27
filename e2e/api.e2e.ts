@@ -19,6 +19,11 @@ test("T01 — aucun accès croisé, même avec les identifiants exacts", async (
   assert.equal((await new Client().call("GET", "/members")).status, 401);
   assert.equal((await x.call("POST", "/me/organization", { id: (await a.ok("GET", "/me")).org.id })).status, 404);
 });
+test("connexion depuis l'application mobile, sans origine ; un navigateur ou une session n'en profite pas", async () => {
+  const login = (headers: Record<string, string>) => fetch(`${BASE}/api/v1/auth/login`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ email: a.email, password: PASSWORD, client: "mobile" }) });
+  const r = await login({}); assert.equal(r.status, 200); assert.equal(r.headers.get("set-cookie"), null); const { token } = await r.json(); assert.equal((await fetch(`${BASE}/api/v1/me`, { headers: { authorization: `Bearer ${token}` } })).status, 200);
+  for (const h of [{ "sec-fetch-site": "cross-site" }, { origin: "https://pirate.example" }, { origin: "null" }, { cookie: "jigi_session=x" }, { cookie: "a=b; __Host-jigi_session=x" }] as Record<string, string>[]) assert.equal((await login(h)).status, 403, JSON.stringify(h));
+});
 test("écriture depuis un autre site refusée (CSRF)", async () => { for (const origin of ["https://pirate.example", "null"]) { const r = await a.raw("/api/v1/me", { method: "PATCH", body: "{}", headers: { origin } }).catch(() => null); assert.ok(!r || r.status >= 400); } });
 test("T03 — renvoi simultané du même message : un seul enregistrement, ordre continu", async () => {
   const p = msg("une seule fois"), r = await Promise.all(Array.from({ length: 6 }, () => a.ok("POST", `/conversations/${general}/messages`, p)));
