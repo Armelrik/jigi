@@ -15,6 +15,7 @@ Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les
 - **Documents et fichiers joints** : 50 Mo au plus par fichier, aperçu des images, quota par offre. Stockage S3 privé, liens signés de courte durée.
 - **Notifications** : messages, mentions, appels, réunions et rappels, même application fermée. Le texte des messages n'y figure que si la personne le demande.
 - **Messages non lus** : si Brevo est configuré, une mention ou un message privé non lu donne un e-mail après 30 minutes, sans le texte des messages. Il est programmé chez Brevo dès l'envoi et annulé si la personne lit entre-temps.
+- **Présentation** : page publique `/presentation`, proposée aux visiteurs sans session. Ses captures se refont avec `pnpm exec tsx scripts/captures.ts` (serveur et LiveKit locaux), les prix sont dans `src/domain/plans.ts`.
 - **Langues** : français et anglais, au choix de chacun (écrans, e-mails, notifications). Le texte français du code sert de clé ; les traductions sont dans `src/lib/i18n/en.ts`, et un test signale tout texte non traduit.
 - **Comptes** : double authentification par application, codes de secours, appareils connectés révocables, durée de conservation, dossiers de documents, suppression du compte ou de l'espace.
 - **Espaces isolés** : chaque organisation est cloisonnée dans PostgreSQL (Row Level Security forcée), en plus des contrôles de l'API.

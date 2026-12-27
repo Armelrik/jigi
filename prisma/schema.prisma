@@ -223,6 +223,8 @@ model Organization {
   name         String
   slug         String   @unique
   plan         Plan     @default(FREE)
+  /// Offre accordée par l'éditeur : l'entrée depuis Kudi ne la modifie plus.
+  planGranted  Boolean  @default(false) @map("plan_granted")
   timezone     String   @default("Africa/Ouagadougou")
   /// Espace Kudi associé (identifiant stable, jamais le nom).
   kudiTenantId String?  @unique @map("kudi_tenant_id") @db.Uuid

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { before, describe, test } from "node:test";
 import { AccessToken } from "livekit-server-sdk";
 import { createHash } from "node:crypto";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../src/generated/prisma/client";
 import { seal } from "../src/server/crypto";
 import { BASE, Client, PASSWORD, invited, owner } from "./client";
 
@@ -140,6 +142,12 @@ describe("entrée depuis Kudi", () => {
     assert.equal(new URL((await d.raw(before)).headers.get("location")!).searchParams.get("kudi"), "revoked", "laissez-passer antérieur à la coupure");
     await new Promise((r) => setTimeout(r, 1100)); assert.equal((await enter(d, { tenant: t, user: u3 })).to.pathname, "/"); assert.equal((await d.ok("GET", "/me")).role, "MEMBER");
     await order({}, [u1.id]); assert.equal((await b.call("GET", "/me")).status, 401); assert.equal((await c.ok("GET", "/me")).role, "ADMIN"); await enter(c, { tenant: t, user: u2 }); assert.equal((await c.ok("GET", "/me")).role, "OWNER");
+  });
+  test("offre accordée : illimitée, et gardée quand Kudi annonce une offre plus petite", async () => {
+    const t = { id: randomUUID(), name: "Espace offert" }, u = { id: randomUUID(), email: `${randomUUID()}@exemple.test`, name: "Direction", admin: true }, b = new Client(), small = { tenant: t, user: u, plan: "BUSINESS", maxUsers: 3 };
+    await enter(b, small); await b.ok("POST", "/kudi/activate"); const org = (await b.ok("GET", "/me")).org; assert.equal(org.plan, "FREE");
+    const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.APP_DATABASE_URL }) }); await db.$transaction(async (tx) => { await tx.$executeRaw`SELECT set_config('app.tenant_id', ${org.id}, true)`; await tx.organization.update({ where: { id: org.id }, data: { plan: "ENTERPRISE", memberLimit: null, planGranted: true } }); }); await db.$disconnect();
+    assert.equal((await enter(b, small)).to.pathname, "/"); const o = await b.ok("GET", "/organization"); assert.deepEqual([(await b.ok("GET", "/me")).org.plan, o.members.limit, o.minutes.limit, o.recording.usage.limit, o.storage.limit], ["ENTERPRISE", null, null, null, null]);
   });
   test("laissez-passer rejoué, expiré, mal signé ou d'un autre navigateur : refusé", async () => {
     const c = new Client(), t = { tenant: { id: randomUUID(), name: "X" }, user: { ...boss, id: randomUUID(), email: `${randomUUID()}@exemple.test` } }; const r = await enter(c, t); assert.equal(r.to.pathname, "/kudi/activer"); assert.equal(new URL((await c.raw(r.url)).headers.get("location")!).searchParams.get("kudi"), "expire");

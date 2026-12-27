@@ -27,6 +27,9 @@ export const PLANS: Record<PlanCode, Entitlements> = {
   ENTERPRISE: { name: "Enterprise", members: null, room: 50, minutes: null, maxDuration: 720, storage: null, recording: null, ai: true },
 };
 
+/** Prix publics, en FCFA HT par mois. Sans Kudi : offre Team, 10 utilisateurs compris. Avec Kudi Business ou Agency : option de l'abonnement. */
+export const PRICES = { company: 30_000, companyUsers: 10, extraUser: 2_500, kudiOption: 25_000 } as const;
+
 /** Offre Jigi ouverte par une offre Kudi : Starter → Free, option Business/Agency → Team, incluse dans Premium et Enterprise. */
 export function planFromKudi(kudiPlan: string | null, optionActive: boolean): PlanCode {
   if (kudiPlan === "ENTERPRISE") return "ENTERPRISE";

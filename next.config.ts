@@ -12,13 +12,18 @@ const csp = [
   ...(process.env.VERCEL ? ["upgrade-insecure-requests"] : []),
 ].join("; ");
 
+// La page de présentation n'est proposée aux moteurs de recherche qu'à l'adresse définitive ; le reste, jamais.
+const PRIVATE = process.env.APP_URL?.startsWith("https://jigi.erpkudi.com") ? "/((?!presentation$).*)" : "/(.*)";
+
 export default {
   poweredByHeader: false,
+  // Visiteur jamais connecté : la présentation plutôt que la connexion.
+  async redirects() { return [{ source: "/", missing: ["jigi_session", "__Host-jigi_session"].map((key) => ({ type: "cookie" as const, key })), destination: "/presentation", permanent: false }]; },
   async headers() {
     return [{ source: "/(.*)", headers: [
       { key: "Content-Security-Policy", value: csp }, { key: "X-Frame-Options", value: "DENY" }, { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }, { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
-      { key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=()" }, { key: "X-Robots-Tag", value: "noindex, nofollow" },
-    ] }];
+      { key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=()" }
+    ] }, { source: PRIVATE, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] }];
   },
 } satisfies NextConfig;

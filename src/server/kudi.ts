@@ -58,7 +58,7 @@ export async function enterFromKudi(p: KudiPass, currentUserId: string | null, a
   }
   let keep: Role | null = null;
   const r = await withTenant(org.id, async (tx): Promise<Entry> => {
-    await tx.organization.update({ where: { id: org.id }, data: { plan, memberLimit: p.maxUsers } });
+    await tx.organization.updateMany({ where: { id: org.id, planGranted: false }, data: { plan, memberLimit: p.maxUsers } });
     const m = await tx.membership.findUnique({ where: { tenantId_userId: { tenantId: org.id, userId } } });
     // Un membre retiré dans Jigi ne revient pas par Kudi : un administrateur Jigi doit le réinviter.
     // Coupé depuis Kudi puis rétabli : il revient, sauf avec un laissez-passer émis avant la coupure.
