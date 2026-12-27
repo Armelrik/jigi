@@ -230,6 +230,11 @@ model Organization {
   kudiTenantId String?  @unique @map("kudi_tenant_id") @db.Uuid
   /// Nombre de membres fixé par Kudi quand l'organisation y est liée ; sinon limite de l'offre.
   memberLimit  Int?     @map("member_limit")
+  /// Offre Entreprise facturée : la facture suivante est préparée avant la fin de la période payée.
+  billing      Boolean  @default(false)
+  billingMonths Int     @default(1) @map("billing_months")
+  /// Mentions du client sur ses factures : raison sociale, adresse, identifiants.
+  billingDetails String? @map("billing_details")
   /// Accord explicite d'un administrateur pour les fonctions d'IA.
   aiEnabled    Boolean  @default(false) @map("ai_enabled")
   /// Messages et fichiers effacés après ce nombre de jours ; null = conservés.
@@ -742,4 +747,81 @@ model Picture {
 
   @@unique([tenantId, membershipId])
   @@map("pictures")
+}
+
+/// Personnes qui gèrent Jigi. L'application lit cette table mais ne peut pas l'écrire (`pnpm operator`).
+model Operator {
+  userId    String   @id @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("operators")
+}
+
+model OfferRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  spaceId   String?  @map("space_id") @db.Uuid
+  /// COMPANY, KUDI ou OTHER.
+  kind      String
+  company   String
+  name      String
+  email     String
+  phone     String?
+  users     Int?
+  message   String?
+  /// NEW, CONTACTED, WON ou LOST.
+  state     String   @default("NEW")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([createdAt])
+  @@map("offer_requests")
+}
+
+/// Émetteur des factures : une seule ligne, remplie dans la console.
+model BillingSettings {
+  id       Int    @id @default(1)
+  name     String
+  details  String
+  payment  String
+  taxRate  Decimal @map("tax_rate") @db.Decimal(5, 2)
+  taxNote  String  @map("tax_note")
+
+  @@map("billing_settings")
+}
+
+model InvoiceCounter {
+  year Int @id
+  last Int
+
+  @@map("invoice_counters")
+}
+
+/// Conservée si l'espace est supprimé : émetteur, client et montants y sont recopiés.
+model Invoice {
+  id          String    @id @default(uuid()) @db.Uuid
+  spaceId     String?   @map("space_id") @db.Uuid
+  number      String    @unique
+  issuer      Json
+  customer    Json
+  users       Int
+  months      Int
+  periodStart DateTime  @map("period_start") @db.Date
+  /// Premier jour non couvert.
+  periodEnd   DateTime  @map("period_end") @db.Date
+  monthly     Int
+  net         Int
+  taxRate     Decimal   @map("tax_rate") @db.Decimal(5, 2)
+  tax         Int
+  total       Int
+  /// DUE, PAID ou CANCELLED.
+  state       String    @default("DUE")
+  dueOn       DateTime  @map("due_on") @db.Date
+  paidOn      DateTime? @map("paid_on") @db.Date
+  method      String?
+  reference   String?
+  /// Relances déjà envoyées.
+  reminders   Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([spaceId, periodStart])
+  @@map("invoices")
 }

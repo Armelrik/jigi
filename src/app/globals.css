@@ -28,3 +28,11 @@ button:not(:disabled) { cursor: pointer; }
 @utility btn-danger { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-red-600 text-white hover:bg-red-700; }
 @utility icon-btn { @apply grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-muted transition hover:bg-surface-muted hover:text-ink disabled:opacity-40; }
 @utility card { @apply rounded-xl border border-line bg-surface; }
+
+/* Facture imprimée : toujours en clair, sans cadre. */
+@media print {
+  @page { margin: 16mm; }
+  body:has(.facture) { background: #fff; }
+  .facture, .facture * { color: #0b1020 !important; }
+  .facture { border: 0 !important; background: #fff !important; box-shadow: none !important; padding: 0 !important; }
+}

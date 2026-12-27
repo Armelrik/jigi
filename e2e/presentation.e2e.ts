@@ -21,7 +21,7 @@ test("un visiteur arrive sur la présentation, un membre sur son accueil", async
 test("ordinateur : tarifs, captures, inscription", async () => {
   const p = await open(); await p.goto(BASE); const prices = p.locator("#tarifs"); await whole(p, "presentation");
   for (const x of ["30\u00a0000", "25\u00a0000", "10 utilisateurs compris, puis 2\u00a0500 FCFA par utilisateur en plus", "Réunions de 40 minutes, jusqu'à 5 personnes"]) await prices.getByText(x, { exact: true }).waitFor();
-  assert.match((await prices.getByRole("link", { name: "Demander l'offre Entreprise" }).getAttribute("href"))!, /^mailto:contact@erpkudi\.com\?subject=/);
+  assert.equal(await prices.getByRole("link", { name: "Demander l'offre Entreprise" }).getAttribute("href"), "/offre");
   await p.getByRole("link", { name: "Créer un espace gratuit" }).first().click(); await p.waitForURL(/inscription/);
 });
 test("téléphone, thème sombre et anglais", async () => {

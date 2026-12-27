@@ -13,6 +13,7 @@
     "e2e": "tsx --test e2e/*.e2e.ts",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "operator": "tsx scripts/operator.ts",
     "storage:cors": "tsx scripts/storage-cors.ts",
     "postinstall": "prisma generate"
   },

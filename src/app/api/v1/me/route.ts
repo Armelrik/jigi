@@ -7,7 +7,9 @@ import { PLANS } from "@/domain/plans";
 import { db, withTenant, withUser } from "@/server/db";
 import { kudiConfig } from "@/server/env";
 import { authed } from "@/server/http";
+import { billingLater } from "@/server/billing";
 import { rememberLang } from "@/server/i18n";
+import { isOperator } from "@/server/operator";
 import { mailMissedLater } from "@/server/missed";
 import { recordingReady, resumeLater } from "@/server/recordings";
 import { expireLater } from "@/server/retention";
@@ -15,8 +17,9 @@ import { remindLater } from "@/server/reminders";
 import { storageConfig } from "@/server/storage";
 
 export const GET = authed(async ({ s }): Promise<MeDto> => {
-  remindLater(s.tenantId); expireLater(s.tenantId); mailMissedLater(s.tenantId); resumeLater(s.tenantId);
-  const [orgs, convs, org, pictures] = await Promise.all([
+  remindLater(s.tenantId); expireLater(s.tenantId); mailMissedLater(s.tenantId); resumeLater(s.tenantId); billingLater(s.tenantId);
+  const [operator, orgs, convs, org, pictures] = await Promise.all([
+    isOperator(s.userId),
     withUser(s.userId, (tx) => tx.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })),
     withTenant(s.tenantId, (tx) => listConversations(tx, s)),
     withTenant(s.tenantId, (tx) => tx.organization.findUniqueOrThrow({ where: { id: s.tenantId }, select: { aiEnabled: true, plan: true, recordingEnabled: true } })),
@@ -25,7 +28,7 @@ export const GET = authed(async ({ s }): Promise<MeDto> => {
   return {
     user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified, locale: s.locale, photo: pictures.find((p) => p.membershipId)?.id ?? null }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
     org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked, logo: pictures.find((p) => !p.membershipId)?.id ?? null }, orgs,
-    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(), aiEnabled: !!aiConfig() && PLANS[s.plan].ai && org.aiEnabled, recordingEnabled: recordingReady(org),
+    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(), aiEnabled: !!aiConfig() && PLANS[s.plan].ai && org.aiEnabled, recordingEnabled: recordingReady(org), operator,
   };
 });
 /** La reprise d'une transcription se fait après la réponse. */

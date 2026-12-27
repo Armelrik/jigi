@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Bell, CalendarDays, Check, ChevronDown, ClipboardCheck, ExternalLink, FolderOpen, Hash, Home, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Phone, Search, Settings, Sun, Users, UsersRound, Video, X } from "lucide-react";
+import { Bell, Briefcase, CalendarDays, Check, ChevronDown, ClipboardCheck, ExternalLink, FolderOpen, Hash, Home, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Phone, Search, Settings, Sun, Users, UsersRound, Video, X } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { Avatar, Badge, GroupIcon, OrgLogo, PRESENCE } from "@/components/ui";
 import { ROLE_LABEL } from "@/domain/roles";
@@ -41,7 +41,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
     <aside className={cn("fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col bg-navy-900 text-slate-200 transition-transform lg:visible lg:translate-x-0", open ? "translate-x-0" : "invisible -translate-x-full")}>
       <div className="flex h-20 items-center justify-between px-5"><Link href="/" onClick={onClose}><Logo onDark /></Link><button className="p-2 text-slate-400 hover:text-white lg:hidden" onClick={onClose} aria-label={t("Fermer le menu")}><X className="h-5 w-5" /></button></div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2" aria-label={t("Navigation principale")}>
-        {NAV.map((n) => (
+        {[...NAV, ...(me.operator ? [{ href: "/console", label: "Console", icon: Briefcase }] : [])].map((n) => (
           <div key={n.href} className={cn(n.href === "/parametres" && "mt-3 border-t border-navy-700 pt-3")}>
             <Link href={n.href} onClick={onClose} aria-current={active(path, n.href) ? "page" : undefined} className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition", active(path, n.href) ? "bg-brand-500 text-white" : "text-slate-300 hover:bg-navy-800 hover:text-white")}>
               <n.icon className="h-[18px] w-[18px]" /><span className="flex-1">{t(n.label)}</span>{n.href === "/messages" && <Badge n={unread} strong={mentions} />}{n.href === "/daily" && <Badge n={due} />}

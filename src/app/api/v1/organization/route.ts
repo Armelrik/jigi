@@ -3,6 +3,7 @@ import { can } from "@/domain/roles";
 import { PLANS, memberLimit, quotaLevel } from "@/domain/plans";
 import { Name } from "@/lib/schemas";
 import { aiConfig } from "@/server/ai";
+import { invoicesOf } from "@/server/billing";
 import { deleteOrganization } from "@/server/deletion";
 import { audit } from "@/server/audit";
 import { withTenant } from "@/server/db";
@@ -24,13 +25,14 @@ export const GET = authed(async ({ s }) => withTenant(s.tenantId, async (tx) => 
   const users = new Map((await tx.membership.findMany({ where: { userId: { in: logs.flatMap((l) => (l.actorId ? [l.actorId] : [])) } }, include: { user: true } })).map((m) => [m.userId, m.user.displayName]));
   const org = await tx.organization.findUniqueOrThrow({ where: { id: s.tenantId } });
   return {
+    offer: s.plan === "FREE" && !org.kudiTenantId, invoices: can(s.role, "org.manage") ? await invoicesOf(tx, s.tenantId) : [],
     name: s.tenantName, timezone: s.timezone, plan: p.name, room: p.room, maxDuration: p.maxDuration, members: { used: members, limit: memberLimit(s.plan, s.memberLimit) },
     minutes: showUsage ? { used: minutes, limit: p.minutes, level: quotaLevel(minutes, p.minutes) } : null,
     storage: showUsage ? { used: storage, limit: p.storage, level: quotaLevel(storage, p.storage) } : null,
     retentionDays: org.retentionDays,
     recording: { available: p.recording !== 0 && !!storageConfig() && mediaEnabled(), enabled: org.recordingEnabled, days: org.recordingDays, usage: taped === null ? null : { used: taped, limit: p.recording, level: quotaLevel(taped, p.recording) } },
     ai: { available: !!aiConfig() && p.ai, enabled: org.aiEnabled },
-    audit: logs.map((l) => ({ id: l.id, action: l.action, who: l.actorId ? users.get(l.actorId) ?? "Ancien membre" : l.action === "member.kudi_suspend" ? "Kudi" : "Invité", at: l.createdAt.toISOString(), result: l.result })),
+    audit: logs.map((l) => ({ id: l.id, action: l.action, who: l.action === "organization.plan" ? "Jigi" : l.actorId ? users.get(l.actorId) ?? "Ancien membre" : l.action === "member.kudi_suspend" ? "Kudi" : "Invité", at: l.createdAt.toISOString(), result: l.result })),
   };
 }));
 export const PATCH = authed(async ({ s, read }) => {

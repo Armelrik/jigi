@@ -54,7 +54,7 @@ export interface RoomInfo {
 export type JoinResult = { state: "waiting" } | { state: "admitted"; url: string; token: string; attendeeId: string };
 export interface MeDto {
   user: { id: string; name: string; email: string; emailVerified: boolean; locale: string; photo: string | null }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
-  org: { id: string; name: string; plan: string; timezone: string; kudi: boolean; logo: string | null }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null; filesEnabled: boolean; aiEnabled: boolean; recordingEnabled: boolean;
+  org: { id: string; name: string; plan: string; timezone: string; kudi: boolean; logo: string | null }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null; filesEnabled: boolean; aiEnabled: boolean; recordingEnabled: boolean; operator: boolean;
 }
 /** L'autre personne d'une discussion privée (soi-même dans ses propres notes). */
 export const peerId = (c: ConversationDto, me: string) => (c.kind === "DM" ? c.memberIds.find((m) => m !== me) ?? me : undefined);
