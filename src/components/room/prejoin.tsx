@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Video, VideoOff } from "lucide-react";
-import { ErrorNote } from "@/components/ui";
+import { ErrorNote, OrgLogo } from "@/components/ui";
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/cn";
 import { range } from "@/lib/format";
@@ -12,7 +12,7 @@ import { t } from "@/lib/i18n";
 
 export interface Choice { name: string; mic: boolean; cam: boolean; mode: Mode; micId?: string; camId?: string }
 
-export function Prejoin({ info, busy, error, onJoin }: { info: RoomInfo; busy: boolean; error: string; onJoin: (c: Choice) => void }) {
+export function Prejoin({ info, logo, busy, error, onJoin }: { info: RoomInfo; logo: string | null; busy: boolean; error: string; onJoin: (c: Choice) => void }) {
   const [name, setName] = useState(""), [mic, setMic] = useState(true), [cam, setCam] = useState(!info.audioOnly), [lite, setLite] = useState(false), [warn, setWarn] = useState(""), [devices, setDevices] = useState<MediaDeviceInfo[]>([]), [micId, setMicId] = useState<string>(), [camId, setCamId] = useState<string>();
   const video = useRef<HTMLVideoElement>(null), [level, setLevel] = useState(0);
   useEffect(() => { try { setName(localStorage.getItem("jigi-guest-name") ?? ""); const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection; if (c?.saveData || /2g|3g/.test(c?.effectiveType ?? "")) { setLite(true); setCam(false); } } catch { /* stockage refusé */ } }, []);
@@ -41,7 +41,7 @@ export function Prejoin({ info, busy, error, onJoin }: { info: RoomInfo; busy: b
           </div>
         </div>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); try { if (name) localStorage.setItem("jigi-guest-name", name); } catch { /* stockage refusé */ } onJoin({ name, mic, cam, mode: lite ? (cam ? "eco" : "audio") : info.audioOnly ? "audio" : "auto", micId, camId }); }}>
-          <div><h1 className="font-display text-2xl font-bold">{info.title}</h1><p className="mt-1 text-sm text-ink-muted">{info.kind === "SCHEDULED" ? range(info.startAt, 0).replace(/ – .*/, "") + " · " : ""}{t("Organisé par")}{" "}{info.hostName}, {info.org}</p></div>
+          <div>{logo && <OrgLogo src={logo} className="mb-4 h-16 max-w-40 border border-line p-1.5" />}<h1 className="font-display text-2xl font-bold">{info.title}</h1><p className="mt-1 text-sm text-ink-muted">{info.kind === "SCHEDULED" ? range(info.startAt, 0).replace(/ – .*/, "") + " · " : ""}{t("Organisé par")}{" "}{info.hostName}, {info.org}</p></div>
           {info.me.memberName ? <p className="text-sm">{t("Vous entrez en tant que")}{" "}<b>{info.me.memberName}</b>.</p> : <label className="block text-sm font-medium">{t("Votre nom")}<input className="field mt-1.5" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={60} autoComplete="name" /></label>}
           {([["audioinput", t("Micro"), micId, setMicId], ["videoinput", t("Caméra"), camId, setCamId]] as const).map(([kind, label, value, set]) => pickers(kind).length > 1 && <label key={kind} className="block text-sm font-medium">{label}<select className="field mt-1.5" value={value ?? ""} onChange={(e) => set(e.target.value)}>{pickers(kind).map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label || label}</option>)}</select></label>)}
           <label className="card flex items-start gap-3 p-3 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={lite} onChange={(e) => setLite(e.target.checked)} /><span><b className="font-semibold">{t("Jigi Lite")}</b><span className="block text-xs text-ink-muted">{t("Priorité à la voix et vidéo réduite, pour un réseau lent ou un forfait limité.")}</span></span></label>

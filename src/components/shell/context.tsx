@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import useSWR, { SWRConfig, useSWRConfig } from "swr";
 import { api, get } from "@/lib/api";
+import { Photos } from "@/components/ui";
 import { syncPush } from "@/lib/push";
 import type { ConversationDto, DailyDto, MeDto, MeetingDto, Person, TeamDto } from "@/lib/types";
 
@@ -48,7 +49,8 @@ function Inner({ me: initial, children }: { me: MeDto; children: React.ReactNode
   const onEvent = useCallback((fn: (id: string) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, []);
   useEffect(() => { if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") void navigator.serviceWorker.register("/sw.js").then(() => syncPush(initial.user.id)).catch(() => {}); }, [initial.user.id]);
   const value = useMemo(() => ({ me, live, onEvent, refreshMe: () => void refreshMe() }), [me, live, onEvent, refreshMe]);
-  return <C.Provider value={value}>{children}</C.Provider>;
+  const { data: people } = usePeople(), photos = useMemo(() => new Map((people ?? []).flatMap((p) => (p.photo ? [[p.id, p.photo] as const] : []))), [people]);
+  return <C.Provider value={value}><Photos.Provider value={photos}>{children}</Photos.Provider></C.Provider>;
 }
 export function AppProvider(p: { me: MeDto; children: React.ReactNode }) {
   // Cache neuf à chaque organisation : aucune donnée d'un espace ne subsiste dans un autre.

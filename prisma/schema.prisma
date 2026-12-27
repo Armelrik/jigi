@@ -271,6 +271,7 @@ model Membership {
   dailyResponses DailyResponse[]
   actions       Action[]
   teams         TeamMember[]
+  picture       Picture?
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])
@@ -726,4 +727,17 @@ model TeamMember {
   @@id([teamId, membershipId])
   @@index([tenantId, membershipId])
   @@map("team_members")
+}
+
+/// Photo d'un membre, ou logo de l'entreprise quand membershipId est nul.
+model Picture {
+  id           String      @id @default(uuid()) @db.Uuid
+  tenantId     String      @map("tenant_id") @db.Uuid
+  membershipId String?     @map("membership_id") @db.Uuid
+  mime         String
+  data         Bytes
+  membership   Membership? @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, membershipId])
+  @@map("pictures")
 }

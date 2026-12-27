@@ -4,14 +4,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bell, CalendarDays, Check, ChevronDown, ClipboardCheck, ExternalLink, FolderOpen, Hash, Home, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Phone, Search, Settings, Sun, Users, UsersRound, Video, X } from "lucide-react";
 import { Logo } from "@/components/logo";
-import { Avatar, Badge, GroupIcon, PRESENCE } from "@/components/ui";
+import { Avatar, Badge, GroupIcon, OrgLogo, PRESENCE } from "@/components/ui";
 import { ROLE_LABEL } from "@/domain/roles";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { clearLocal } from "@/lib/local";
 import { disablePush } from "@/lib/push";
 import { range, time } from "@/lib/format";
-import type { MeDto, MeetingDto, Person } from "@/lib/types";
+import { peerId, type MeDto, type MeetingDto, type Person } from "@/lib/types";
 import { AppProvider, useApp, useConversations, useDailies, useMeetings } from "./context";
 import { locale, t } from "@/lib/i18n";
 
@@ -60,14 +60,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
 function OrgSwitcher() {
   const { me } = useApp();
   return (
-    <div className="rounded-xl border border-navy-700 bg-navy-800/70 p-3">
+    <div className="flex items-center gap-3 rounded-xl border border-navy-700 bg-navy-800/70 p-3">{me.org.logo && <OrgLogo src={`/api/v1/pictures/${me.org.logo}`} className="h-10 w-10 p-1" />}<div className="min-w-0 flex-1">
       <p className="text-[11px] text-slate-400">{t("Espace actif")}</p>
       {me.orgs.length > 1 ? (
         <select aria-label={t("Changer d'espace")} value={me.org.id} onChange={async (e) => { await api("/me/organization", "POST", { id: e.target.value }); location.assign("/"); }} className="mt-1 w-full rounded-md bg-navy-700 px-2 py-1.5 text-sm font-semibold text-white">
           {me.orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
       ) : <p className="mt-0.5 truncate text-sm font-semibold text-white">{me.org.name}</p>}
-    </div>
+    </div></div>
   );
 }
 
@@ -90,7 +90,7 @@ function GlobalSearch() {
       <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-line bg-surface-muted px-1.5 text-[10px] text-ink-muted">⌘ K</kbd>
       {open && found && (
         <div className="absolute inset-x-0 top-12 z-30 max-h-[60vh] overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-xl">
-          {found.people.map((p) => <button key={p.id} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-muted" onClick={async () => go(`/messages/${(await api<{ id: string }>("/conversations", "POST", { kind: "DM", memberId: p.id })).id}`)}><Avatar name={p.name} size={28} /><span className="font-medium">{p.name}</span><span className="text-xs text-ink-muted">{p.title}</span></button>)}
+          {found.people.map((p) => <button key={p.id} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-muted" onClick={async () => go(`/messages/${(await api<{ id: string }>("/conversations", "POST", { kind: "DM", memberId: p.id })).id}`)}><Avatar name={p.name} id={p.id} size={28} /><span className="font-medium">{p.name}</span><span className="text-xs text-ink-muted">{p.title}</span></button>)}
           {found.messages.map((m) => <button key={m.id} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-muted" onClick={() => go(`/messages/${m.conversationId}`)}><span className="text-xs text-ink-muted">{m.sender} · {m.where} · {new Date(m.createdAt).toLocaleDateString(locale())}</span><span className="line-clamp-2 block">{m.excerpt}</span></button>)}
           {!found.people.length && !found.messages.length && <p className="px-3 py-4 text-center text-sm text-ink-muted">{t`Aucun résultat pour « ${q} ».`}</p>}
         </div>
@@ -101,7 +101,7 @@ function GlobalSearch() {
 
 function Notifications() {
   const [open, setOpen] = useState(false), ref = useDismiss(open, () => setOpen(false));
-  const { data: convs = [] } = useConversations(), { data: meetings = [] } = useMeetings();
+  const { me } = useApp(), { data: convs = [] } = useConversations(), { data: meetings = [] } = useMeetings();
   const unread = convs.filter((c) => c.unread > 0), pending = meetings.filter((m) => m.kind === "SCHEDULED" && m.myResponse === "PENDING" && m.state === "SCHEDULED");
   const n = unread.length + pending.length;
   return (
@@ -110,7 +110,7 @@ function Notifications() {
       {open && (
         <div className="absolute right-0 top-12 z-30 max-h-[70vh] w-[min(88vw,340px)] overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-xl">
           {pending.map((m) => <Link key={m.id} href="/reunions" onClick={() => setOpen(false)} className="flex gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-surface-muted"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-link" /><span><b className="font-semibold">{m.title}</b><span className="block text-xs text-ink-muted">{range(m.startAt, m.durationMin)}{" "}{t("· réponse attendue")}</span></span></Link>)}
-          {unread.map((c) => <Link key={c.id} href={`/messages/${c.id}`} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-surface-muted">{c.kind === "DM" ? <Avatar name={c.name} size={24} /> : c.kind === "GROUP" ? <GroupIcon size={24} /> : <Hash className="h-4 w-4 text-link" />}<span className="flex-1 truncate font-semibold">{c.name}</span><span className="text-xs text-ink-muted">{c.unread > 1 ? t`${c.unread} non lus` : t("1 non lu")}</span></Link>)}
+          {unread.map((c) => <Link key={c.id} href={`/messages/${c.id}`} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-surface-muted">{c.kind === "DM" ? <Avatar name={c.name} id={peerId(c, me.membershipId)} size={24} /> : c.kind === "GROUP" ? <GroupIcon size={24} /> : <Hash className="h-4 w-4 text-link" />}<span className="flex-1 truncate font-semibold">{c.name}</span><span className="text-xs text-ink-muted">{c.unread > 1 ? t`${c.unread} non lus` : t("1 non lu")}</span></Link>)}
           {!n && <p className="px-3 py-6 text-center text-sm text-ink-muted">{t("Vous êtes à jour.")}</p>}
         </div>
       )}
@@ -132,7 +132,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
         <button className="icon-btn" onClick={theme} aria-label={dark ? t("Passer au thème clair") : t("Passer au thème sombre")}>{dark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}</button>
         <Notifications />
         <div ref={ref} className="relative ml-1 md:border-l md:border-line md:pl-3">
-          <button className="flex items-center gap-3 rounded-lg p-1 text-left hover:bg-surface-muted" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={t("Menu du profil")}><Avatar name={me.user.name} presence={status} size={36} /><span className="hidden leading-tight sm:block"><span className="block text-sm font-semibold">{me.user.name}</span><span className="block text-xs text-ink-muted">{t(ROLE_LABEL[me.role])}</span></span><ChevronDown className="hidden h-4 w-4 text-ink-muted sm:block" /></button>
+          <button className="flex items-center gap-3 rounded-lg p-1 text-left hover:bg-surface-muted" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={t("Menu du profil")}><Avatar name={me.user.name} photo={me.user.photo} presence={status} size={36} /><span className="hidden leading-tight sm:block"><span className="block text-sm font-semibold">{me.user.name}</span><span className="block text-xs text-ink-muted">{t(ROLE_LABEL[me.role])}</span></span><ChevronDown className="hidden h-4 w-4 text-ink-muted sm:block" /></button>
           {open && (
             <div className="absolute right-0 top-12 z-30 w-64 rounded-xl border border-line bg-surface p-1.5 shadow-xl">
               <p className="truncate px-3 pb-2 pt-1 text-xs text-ink-muted">{me.user.email}</p>

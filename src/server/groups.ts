@@ -47,6 +47,7 @@ export async function handOver(tx: Tx, gone: string[]) {
 }
 /** Accès coupé : la personne sort des équipes, canaux et groupes. Ses discussions privées restent à ses collègues. */
 export async function leaveEverything(tx: Tx, ids: string[]) {
+  await tx.picture.deleteMany({ where: { membershipId: { in: ids } } });
   await tx.teamMember.deleteMany({ where: { membershipId: { in: ids } } });
   await tx.conversationMember.deleteMany({ where: { membershipId: { in: ids }, conversation: { kind: { not: "DM" } } } });
   await handOver(tx, ids);

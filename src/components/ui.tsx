@@ -1,6 +1,6 @@
 "use client";
 import { Users, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { initials } from "@/domain/text";
 import type { PresenceStatus } from "@/lib/types";
 import { cn } from "@/lib/cn";
@@ -11,10 +11,16 @@ const hue = (s: string) => HUES[[...s].reduce((n, c) => (n * 31 + c.charCodeAt(0
 export const PRESENCE: Record<PresenceStatus, { label: string; color: string }> = {
   online: { label: "Disponible", color: "bg-accent-500" }, busy: { label: "Occupé", color: "bg-amber-500" }, dnd: { label: "Ne pas déranger", color: "bg-red-500" }, offline: { label: "Hors ligne", color: "bg-slate-400" },
 };
-export function Avatar({ name, presence, size = 40 }: { name: string; presence?: PresenceStatus; size?: number }) {
+/** Photos des membres de l'espace, par identifiant de membre. */
+export const Photos = createContext<Map<string, string>>(new Map());
+/** `id` : membre, dont la photo est cherchée ; `photo` : image déjà connue. Les initiales restent dessous si elle manque. */
+export function Avatar({ name, id, photo, presence, size = 40 }: { name: string; id?: string; photo?: string | null; presence?: PresenceStatus; size?: number }) {
+  const known = useContext(Photos).get(id ?? ""), src = photo ?? known, [failed, setFailed] = useState("");
   return (
     <span className="relative inline-grid shrink-0 place-items-center rounded-full font-semibold text-white" style={{ width: size, height: size, background: hue(name), fontSize: size * 0.36 }}>
       <span aria-hidden>{initials(name)}</span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {src && src !== failed && <img src={`/api/v1/pictures/${src}`} alt="" loading="lazy" decoding="async" onError={() => setFailed(src)} className="absolute inset-0 h-full w-full rounded-full object-cover" />}
       {presence && <span title={t(PRESENCE[presence].label)} className={cn("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-surface", PRESENCE[presence].color)}><span className="sr-only">{t(PRESENCE[presence].label)}</span></span>}
     </span>
   );
@@ -43,4 +49,9 @@ export const Badge = ({ n, strong }: { n: number; strong?: boolean }) => (n > 0 
 
 export function GroupIcon({ size = 40 }: { size?: number }) {
   return <span className="grid shrink-0 place-items-center rounded-full bg-tint text-link" style={{ width: size, height: size }} aria-hidden><Users style={{ width: size * 0.5, height: size * 0.5 }} /></span>;
+}
+/** Logo du client sur fond clair, lisible aussi en thème sombre. Il accompagne Jigi, sans le remplacer. */
+export function OrgLogo({ src, className }: { src: string; className?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt={t("Logo de l'entreprise")} className={cn("shrink-0 rounded-lg bg-white object-contain", className)} />;
 }

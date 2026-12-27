@@ -1,7 +1,7 @@
 import type { Minutes, Segment } from "../domain/minutes";
 /** Contrat de l'API /api/v1, importé tel quel par l'application mobile. */
 export type PresenceStatus = "online" | "busy" | "dnd" | "offline";
-export interface Person { id: string; name: string; title: string | null; role: "OWNER" | "ADMIN" | "MANAGER" | "MEMBER"; email: string; presence: PresenceStatus }
+export interface Person { id: string; name: string; title: string | null; role: "OWNER" | "ADMIN" | "MANAGER" | "MEMBER"; email: string; presence: PresenceStatus; /** Image à lire sur /pictures/{id}. */ photo: string | null }
 export interface ConversationDto {
   id: string; kind: "CHANNEL" | "DM" | "GROUP"; name: string; /** Groupe : nom choisi, sinon null. */ customName: string | null; topic: string | null; visibility: "PUBLIC" | "PRIVATE"; joined: boolean;
   unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean; teamId: string | null;
@@ -48,9 +48,13 @@ export interface RoomInfo {
   meetingId: string | null; locked: boolean; lobby: boolean; endsAt: string | null; waiting: { id: string; name: string; guest: boolean }[]; mediaReady: boolean;
   /** `on` faux : annoncé, la capture va commencer. */
   recording: { on: boolean; video: boolean } | null; canRecord: boolean; canTranscribe: boolean;
+  /** Photos des collègues présents, par participant ; jamais transmises aux invités externes. */
+  photos: Record<string, string>;
 }
 export type JoinResult = { state: "waiting" } | { state: "admitted"; url: string; token: string; attendeeId: string };
 export interface MeDto {
-  user: { id: string; name: string; email: string; emailVerified: boolean; locale: string }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
-  org: { id: string; name: string; plan: string; timezone: string; kudi: boolean }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null; filesEnabled: boolean; aiEnabled: boolean; recordingEnabled: boolean;
+  user: { id: string; name: string; email: string; emailVerified: boolean; locale: string; photo: string | null }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
+  org: { id: string; name: string; plan: string; timezone: string; kudi: boolean; logo: string | null }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null; filesEnabled: boolean; aiEnabled: boolean; recordingEnabled: boolean;
 }
+/** L'autre personne d'une discussion privée (soi-même dans ses propres notes). */
+export const peerId = (c: ConversationDto, me: string) => (c.kind === "DM" ? c.memberIds.find((m) => m !== me) ?? me : undefined);

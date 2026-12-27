@@ -12,7 +12,7 @@ const END: Record<Ending, [string, string]> = {
   left: ["Vous avez quitté la réunion", "Vous pouvez y revenir tant qu'elle est ouverte."], removed: ["Vous avez été retiré de la réunion", "L'hôte a mis fin à votre participation."], ended: ["La réunion est terminée", "Merci d'avoir participé."],
   duplicate: ["Réunion ouverte ailleurs", "Vous l'avez rejointe depuis un autre onglet ou appareil."], lost: ["Connexion perdue", "Le réseau n'est pas revenu à temps. Réessayez, en audio seul si besoin."],
 };
-export function RoomScreen({ code, initial }: { code: string; initial: RoomInfo }) {
+export function RoomScreen({ code, initial, logo }: { code: string; initial: RoomInfo; logo: string | null }) {
   const [info, setInfo] = useState(initial), [step, setStep] = useState<"ready" | "waiting" | "in" | Ending>("ready"), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const choice = useRef<Choice | null>(null);
   const r = useRoom(useCallback((why: Ending) => setStep(why), []));
@@ -39,7 +39,7 @@ export function RoomScreen({ code, initial }: { code: string; initial: RoomInfo 
   }, [step, refresh]);
 
   if (step === "in") return <Stage r={r} info={info} code={code} refresh={refresh} />;
-  if (step === "ready" && info.state !== "ENDED" && info.state !== "CANCELED") return <Prejoin info={info} busy={busy} error={error} onJoin={enter} />;
+  if (step === "ready" && info.state !== "ENDED" && info.state !== "CANCELED") return <Prejoin info={info} logo={logo} busy={busy} error={error} onJoin={enter} />;
   const [title, text] = step === "waiting" ? [t("L'hôte va vous faire entrer"), t`« ${info.title} » · Gardez cette page ouverte.`] : info.state === "CANCELED" ? [t("Réunion annulée"), t("L'organisateur a annulé cette réunion.")] : step === "ready" ? END.ended.map((x) => t(x)) : END[step].map((x) => t(x));
   return (
     <main className="grid min-h-dvh place-items-center p-6 text-center"><div className="max-w-sm"><Logo />

@@ -44,7 +44,7 @@ function Run({ id, onChange }: { id: string; onChange: () => void }) {
     {!run.planned && <T soft>{t("Pas de Daily aujourd’hui.")}</T>}
     {run.responses.map((x) => (
       <View key={x.memberId} style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: 14, padding: 14, gap: 10 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><Avatar name={x.name} size={36} /><View style={{ flex: 1 }}><T bold>{x.name}</T><T soft size={12}>{x.absent ? t("Absent") : time(x.at)}</T></View>{x.memberId === me?.membershipId && run.canAnswer && !edit && <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setEdit(true)}><T style={{ color: c.link }}>{t("Modifier")}</T></Pressable>}</View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><Avatar name={x.name} id={x.memberId} size={36} /><View style={{ flex: 1 }}><T bold>{x.name}</T><T soft size={12}>{x.absent ? t("Absent") : time(x.at)}</T></View>{x.memberId === me?.membershipId && run.canAnswer && !edit && <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setEdit(true)}><T style={{ color: c.link }}>{t("Modifier")}</T></Pressable>}</View>
         {!x.absent && run.questions.map((q, i) => (x.answers[i] || x.voices[i] ? <View key={i}><T soft size={12}>{q}</T>{!!x.answers[i] && <T selectable>{x.answers[i]}</T>}{x.voices[i] && <VoicePlayer file={x.voices[i]} />}</View> : null))}
       </View>))}
     {run.planned && run.missing.length > 0 && <T soft size={13}>{new Date() < new Date(run.dueAt) ? t("En attente :") : t("Sans réponse :")}{" "}{run.missing.join(", ")}</T>}

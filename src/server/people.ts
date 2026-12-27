@@ -7,6 +7,6 @@ export function presenceOf(m: { presence: "AUTO" | "BUSY" | "DND"; lastSeenAt: D
   return m.presence === "BUSY" ? "busy" : m.presence === "DND" ? "dnd" : "online";
 }
 export async function listPeople(tx: Tx): Promise<Person[]> {
-  const rows = await tx.membership.findMany({ where: { status: "ACTIVE" }, include: { user: { select: { displayName: true, email: true } } } });
-  return rows.map((m) => ({ id: m.id, name: m.user.displayName, title: m.title, role: m.role, email: m.user.email, presence: presenceOf(m) })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  const rows = await tx.membership.findMany({ where: { status: "ACTIVE" }, include: { user: { select: { displayName: true, email: true } }, picture: { select: { id: true } } } });
+  return rows.map((m) => ({ id: m.id, name: m.user.displayName, title: m.title, role: m.role, email: m.user.email, presence: presenceOf(m), photo: m.picture?.id ?? null })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
 }

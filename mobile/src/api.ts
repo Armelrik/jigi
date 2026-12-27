@@ -11,6 +11,8 @@ export async function restoreToken() { token = await SecureStore.getItemAsync(KE
 /** Jeton conservé dans le trousseau chiffré du téléphone. */
 export async function storeToken(v: string | null) { token = v; if (v) await SecureStore.setItemAsync(KEY, v); else await SecureStore.deleteItemAsync(KEY); }
 
+/** Image privée, lue avec le jeton du membre. */
+export const imageSource = (id: string) => ({ uri: `${API_URL}/api/v1/pictures/${id}`, headers: { authorization: `Bearer ${token ?? ""}` } });
 export class RequestError extends Error { constructor(public status: number, message: string, public code = "error") { super(message); } }
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20_000);

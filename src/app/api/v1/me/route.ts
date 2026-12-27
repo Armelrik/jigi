@@ -16,14 +16,15 @@ import { storageConfig } from "@/server/storage";
 
 export const GET = authed(async ({ s }): Promise<MeDto> => {
   remindLater(s.tenantId); expireLater(s.tenantId); mailMissedLater(s.tenantId); resumeLater(s.tenantId);
-  const [orgs, convs, org] = await Promise.all([
+  const [orgs, convs, org, pictures] = await Promise.all([
     withUser(s.userId, (tx) => tx.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })),
     withTenant(s.tenantId, (tx) => listConversations(tx, s)),
     withTenant(s.tenantId, (tx) => tx.organization.findUniqueOrThrow({ where: { id: s.tenantId }, select: { aiEnabled: true, plan: true, recordingEnabled: true } })),
+    withTenant(s.tenantId, (tx) => tx.picture.findMany({ where: { OR: [{ membershipId: null }, { membershipId: s.membershipId }] }, select: { id: true, membershipId: true } })),
   ]);
   return {
-    user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified, locale: s.locale }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
-    org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked }, orgs,
+    user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified, locale: s.locale, photo: pictures.find((p) => p.membershipId)?.id ?? null }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
+    org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked, logo: pictures.find((p) => !p.membershipId)?.id ?? null }, orgs,
     unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(), aiEnabled: !!aiConfig() && PLANS[s.plan].ai && org.aiEnabled, recordingEnabled: recordingReady(org),
   };
 });

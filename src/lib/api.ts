@@ -1,7 +1,7 @@
 import { t } from "@/lib/i18n";
 export class RequestError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
 /** Appel de l'API. status 0 = pas de réseau : l'envoi peut être rejoué. */
-export async function api<T = unknown>(path: string, method: "GET" | "POST" | "PATCH" | "DELETE" = "GET", body?: unknown): Promise<T> {
+export async function api<T = unknown>(path: string, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET", body?: unknown): Promise<T> {
   let r: Response;
   try { r = await fetch(`/api/v1${path}`, { method, cache: "no-store", ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }); }
   catch { throw new RequestError(0, "offline", t("Pas de connexion. Vérifiez votre réseau.")); }

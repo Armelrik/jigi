@@ -3,6 +3,7 @@
 Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les réseaux lents. Application web installable (PWA) et application mobile.
 
 - **Messages** : canaux publics et privés, discussions à deux, mentions, réponses, réactions, messages vocaux, recherche. Un message écrit hors connexion part au retour du réseau, sans doublon.
+- **Images** : photo de profil par espace et logo de l'entreprise, réduits par le navigateur et réservés aux membres. Le logo figure aussi sur les invitations et à l'entrée des réunions.
 - **Groupes** : discussion privée à plusieurs (50 au plus), nom facultatif, sans créer de canal.
 - **Équipes** : canaux privés, réunions et fichiers partagés. Entrer dans une équipe ouvre ses canaux et ses réunions à venir ; en sortir les ferme aussitôt.
 - **Réunions** : appel immédiat, réunion planifiée, invités externes par lien et sans compte, salle d'attente, partage d'écran, main levée, discussion.

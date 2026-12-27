@@ -15,6 +15,16 @@ function applyMode(room: Room, mode: Mode) {
   }
 }
 
+/**
+ * Écran partagé avec son : tel quel (musique, vidéo), sans les filtres prévus pour la voix. Le son de tout l'ordinateur
+ * n'est proposé que si le navigateur sait en retirer la réunion elle-même : sinon chacun s'entendrait en écho.
+ */
+function screenOptions() {
+  const own = "restrictOwnAudio" in navigator.mediaDevices.getSupportedConstraints();
+  return { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2, ...(own ? { restrictOwnAudio: true } : {}) }, systemAudio: own ? "include" : "exclude", surfaceSwitching: "include", selfBrowserSurface: "exclude" } as const;
+}
+const SCREEN_SOUND = { audioPreset: AudioPresets.musicStereo, dtx: false, red: false, forceStereo: true };
+
 export function useRoom(onEnd: (why: Ending) => void) {
   const [room] = useState(() => new Room({
     // Les vidéos non visibles sont suspendues et leur définition suit la taille affichée.
@@ -74,7 +84,7 @@ export function useRoom(onEnd: (why: Ending) => void) {
     },
     toggleMic: () => guard(() => me.setMicrophoneEnabled(!me.isMicrophoneEnabled)),
     toggleCam: () => guard(async () => { if (modeRef.current === "audio") { modeRef.current = "eco"; setModeState("eco"); applyMode(room, "eco"); } await me.setCameraEnabled(!me.isCameraEnabled, camera(modeRef.current)); }),
-    toggleScreen: () => guard(() => me.setScreenShareEnabled(!me.isScreenShareEnabled)),
+    toggleScreen: () => guard(() => me.isScreenShareEnabled ? me.setScreenShareEnabled(false) : me.setScreenShareEnabled(true, screenOptions(), SCREEN_SOUND)),
     toggleHand: () => guard(() => me.setAttributes({ main: me.attributes.main ? "" : String(Date.now()) })),
     say: (text: string) => guard(async () => { await me.publishData(new TextEncoder().encode(text), { reliable: true, topic: "chat" }); setChat((c) => [...c, { id: crypto.randomUUID(), name: me.name || "Vous", text, at: Date.now(), own: true }]); }),
     startAudio: () => guard(() => room.startAudio()), leave: () => room.disconnect(),

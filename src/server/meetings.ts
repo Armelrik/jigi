@@ -20,6 +20,7 @@ import { closeRoom, joinToken, kick, mediaEnabled, openRoom, stopCapture } from 
 import { pushMeeting } from "./push";
 import { memberChannel, publish } from "./realtime";
 import { closeRecordings, recordingReady } from "./recordings";
+import { logoInline } from "./pictures";
 import type { AppSession } from "./session";
 import { teamMembers } from "./teams";
 
@@ -168,6 +169,7 @@ async function whoAmI(tx: Tx, m: { id: string; tenantId: string }, s: AppSession
 const isHost = (m: Meeting, a: Attendee | null, memberId?: string) => m.hostId === memberId || a?.role === "HOST" || a?.role === "COHOST";
 
 /** État de la salle, lu avant l'entrée puis régulièrement pendant la réunion. Applique la durée maximale de l'offre. */
+export async function roomLogo(code: string) { const { tenantId } = await locate(code); return withTenant(tenantId, logoInline); }
 export async function roomInfo(code: string, s: AppSession | null): Promise<RoomInfo> {
   const ref = await locate(code);
   const { info, expired, cut } = await withTenant(ref.tenantId, async (tx) => {
@@ -183,7 +185,10 @@ export async function roomInfo(code: string, s: AppSession | null): Promise<Room
     const host = isHost(m, attendee, member?.id);
     const hostUser = await tx.membership.findUnique({ where: { id: m.hostId }, include: { user: true } });
     const waiting = host && m.state !== "ENDED" ? await tx.attendee.findMany({ where: { meetingId: m.id, state: "WAITING", createdAt: { gte: new Date(Date.now() - 12 * 3_600_000) } }, orderBy: { createdAt: "asc" } }) : [];
+    const faces = member && m.state === "LIVE" ? await tx.attendee.findMany({ where: { meetingId: m.id, state: { in: ["ADMITTED", "WAITING"] }, membershipId: { not: null } }, select: { id: true, membershipId: true } }) : [];
+    const pictures = new Map(faces.length ? (await tx.picture.findMany({ where: { membershipId: { in: faces.map((f) => f.membershipId!) } }, select: { id: true, membershipId: true } })).map((p) => [p.membershipId, p.id]) : []);
     const info: RoomInfo = {
+      photos: Object.fromEntries(faces.flatMap((f) => { const p = pictures.get(f.membershipId); return p ? [[f.id, p]] : []; })),
       title: m.title, org: org.name, hostName: hostUser?.user.displayName ?? "", state: m.state, startAt: m.startAt.toISOString(), kind: m.kind, audioOnly: m.audioOnly,
       me: { memberName: member?.user.displayName ?? null, attendee: attendee?.state ?? null, isHost: host }, meetingId: host ? m.id : null, locked: m.locked, lobby: m.lobby,
       endsAt: m.startedAt && m.state === "LIVE" ? new Date(m.startedAt.getTime() + max * 60_000).toISOString() : null,

@@ -72,7 +72,7 @@ export default function Conversation() {
           <View>
             {newDay && <T soft size={12} style={{ textAlign: "center", marginVertical: 12 }}>{dayLabel(r.at)}</T>}
             <View style={{ flexDirection: "row", gap: 10, marginTop: head ? 10 : 0 }}>
-              <View style={{ width: 36 }}>{head && <Avatar name={r.name} size={36} />}</View>
+              <View style={{ width: 36 }}>{head && <Avatar name={r.name} id={r.m?.senderId ?? me?.membershipId} size={36} />}</View>
               <View style={{ flex: 1, alignItems: "flex-start" }}>
                 {head && <T size={13} bold style={{ marginBottom: 3 }}>{r.name} <T soft size={12}>{time(r.at)}</T></T>}
                 <View style={{ backgroundColor: r.own ? c.tint : c.surface, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, opacity: r.draft ? 0.65 : 1, maxWidth: "96%" }}>

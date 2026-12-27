@@ -18,7 +18,7 @@ export function ConversationList({ className }: { className?: string }) {
     const other = c.kind === "DM" ? people.find((p) => p.id === (c.memberIds.find((m) => m !== me.membershipId) ?? me.membershipId)) : undefined;
     return (
       <Link key={c.id} href={`/messages/${c.id}`} aria-current={id === c.id ? "page" : undefined} className={cn("flex items-center gap-3 rounded-lg px-3 text-sm", c.kind !== "CHANNEL" ? "py-2" : "py-2.5", id === c.id ? "bg-tint font-semibold text-link" : "hover:bg-surface-muted", c.unread > 0 && "font-semibold", !c.joined && "text-ink-muted")}>
-        {c.kind === "DM" ? <Avatar name={c.name} presence={other?.presence ?? "offline"} size={34} /> : c.kind === "GROUP" ? <GroupIcon size={34} /> : c.visibility === "PRIVATE" ? <Lock className="h-4 w-4" /> : <Hash className="h-4 w-4" />}
+        {c.kind === "DM" ? <Avatar name={c.name} id={other?.id} presence={other?.presence ?? "offline"} size={34} /> : c.kind === "GROUP" ? <GroupIcon size={34} /> : c.visibility === "PRIVATE" ? <Lock className="h-4 w-4" /> : <Hash className="h-4 w-4" />}
         <span className="min-w-0 flex-1 truncate">{c.name}</span><Badge n={c.unread} strong={c.mentions > 0 || c.kind !== "CHANNEL"} />
       </Link>
     );
