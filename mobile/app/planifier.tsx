@@ -2,33 +2,21 @@ import { Ionicons } from "@expo/vector-icons";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useState } from "react";
-import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, TextInput, View } from "react-native";
 import { REPEAT_MAX, type Repeat } from "../../src/domain/calendar";
 import type { MeetingDto, Person, TeamDto } from "../../src/lib/types";
 import { api } from "@/api";
 import { dayLabel } from "@/format";
 import { shareMeeting } from "@/meeting";
 import { Month, useMonth } from "@/month";
+import { Pick, hours, two } from "@/pick";
 import { useSession } from "@/session";
 import { Avatar, BRAND, Button, Notice, T, useColors } from "@/ui";
 import { usePoll } from "@/use-poll";
 import { t } from "@/i18n";
 
-type Option = { value: string; label: string };
-const two = (n: number) => String(n).padStart(2, "0"), length = (d: number) => (d < 60 ? t`${d} min` : `${Math.floor(d / 60)} h${d % 60 ? ` ${two(d % 60)}` : ""}`);
-const DURATIONS = [15, 30, 45, 60, 90, 120], TIMES = Array.from({ length: 96 }, (_, i) => `${two(Math.floor(i / 4))}:${two((i % 4) * 15)}`), ROW = 50;
-const with_ = (list: string[], v: string) => (list.includes(v) ? list : [...list, v].sort());
-
-/** Choix dans une liste, ouverte par-dessus l'écran sur la valeur actuelle. */
-function Pick({ label, value, options, onChange }: { label: string; value: string; options: Option[]; onChange: (v: string) => void }) {
-  const c = useColors(), [open, setOpen] = useState(false), at = Math.max(0, options.findIndex((o) => o.value === value));
-  return <View style={{ flex: 1, gap: 6 }}><T size={14} bold>{label}</T>
-    <Pressable accessibilityRole="button" accessibilityLabel={`${label} : ${options[at]?.label ?? ""}`} onPress={() => setOpen(true)} style={{ minHeight: 50, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: c.line, borderRadius: 12, paddingHorizontal: 12, backgroundColor: c.surface }}><T size={16} style={{ flex: 1 }}>{options[at]?.label}</T><Ionicons name="chevron-down" size={18} color={c.soft} /></Pressable>
-    <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}><View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(6,10,22,0.55)" }}><Pressable accessibilityRole="button" accessibilityLabel={t("Fermer")} onPress={() => setOpen(false)} style={{ flex: 1 }} />
-      <View accessibilityViewIsModal style={{ maxHeight: "60%", backgroundColor: c.surface, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 16, paddingBottom: 28 }}><T bold size={17} style={{ paddingHorizontal: 20, paddingBottom: 8 }}>{label}</T>
-        <FlatList data={options} keyExtractor={(o) => o.value} getItemLayout={(_, i) => ({ length: ROW, offset: ROW * i, index: i })} initialScrollIndex={options.length > 8 ? Math.max(0, at - 2) : 0}
-          renderItem={({ item: o }) => { const on = o.value === value; return <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={o.label} onPress={() => { onChange(o.value); setOpen(false); }} style={({ pressed }) => ({ height: ROW, flexDirection: "row", alignItems: "center", paddingHorizontal: 20, backgroundColor: pressed ? c.muted : on ? c.tint : undefined })}><T size={16} bold={on} style={{ flex: 1 }}>{o.label}</T>{on && <Ionicons name="checkmark" size={20} color={c.link} />}</Pressable>; }} /></View></View></Modal></View>;
-}
+const length = (d: number) => (d < 60 ? t`${d} min` : `${Math.floor(d / 60)} h${d % 60 ? ` ${two(d % 60)}` : ""}`);
+const DURATIONS = [15, 30, 45, 60, 90, 120];
 
 /** Planifier une réunion, ou modifier la sienne (paramètre `id`). L'heure est celle du téléphone. */
 export default function Plan() {
@@ -61,7 +49,7 @@ export default function Plan() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 18, paddingBottom: 40 }}>
         <View style={{ gap: 6 }}><T size={14} bold>{t("Sujet")}</T><TextInput accessibilityLabel={t("Sujet")} value={title} onChangeText={setTitle} maxLength={120} returnKeyType="done" style={input} /></View>
         <View style={{ gap: 6 }}><T size={14} bold>{t("Date")}</T><T soft size={14}>{dayLabel(m.day.toISOString()).replace(/^./, (x) => x.toUpperCase())}</T><Month {...m} min={new Date()} /></View>
-        <View style={{ flexDirection: "row", gap: 12 }}><Pick label={t("Heure")} value={hour} onChange={setHour} options={with_(TIMES, hour).map((v) => ({ value: v, label: v }))} /><Pick label={t("Durée")} value={min} onChange={setMin} options={[...new Set([...DURATIONS, Number(min)])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: length(d) }))} /></View>
+        <View style={{ flexDirection: "row", gap: 12 }}><Pick label={t("Heure")} value={hour} onChange={setHour} options={hours(hour)} /><Pick label={t("Durée")} value={min} onChange={setMin} options={[...new Set([...DURATIONS, Number(min)])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: length(d) }))} /></View>
         <T soft size={12} style={{ marginTop: -10 }}>{t("Heure de votre appareil (")}{zone}).</T>
         {!p.id && <>
           <View style={{ flexDirection: "row", gap: 12 }}><Pick label={t("Répétition")} value={every} onChange={(v) => { setEvery(v as Repeat); setCount(v === "WORKDAYS" ? "20" : "12"); }} options={[{ value: "", label: t("Une seule fois") }, { value: "WORKDAYS", label: t("Du lundi au vendredi") }, { value: "WEEKLY", label: t("Chaque semaine") }, { value: "BIWEEKLY", label: t("Toutes les deux semaines") }]} />{!!every && <Pick label={t("Nombre de dates")} value={count} onChange={setCount} options={Array.from({ length: REPEAT_MAX - 1 }, (_, i) => ({ value: String(i + 2), label: String(i + 2) }))} />}</View>

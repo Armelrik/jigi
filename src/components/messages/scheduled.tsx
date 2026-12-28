@@ -24,7 +24,7 @@ export function ScheduleDialog({ conversationId, text, onClose, onDone }: { conv
       <Field label={t("Message")}><textarea className="field" rows={3} required maxLength={8000} value={body} onChange={(e) => setBody(e.target.value)} autoFocus={!text} /></Field>
       <Field label={t("Date et heure")}><input type="datetime-local" className="field" required value={when} onChange={(e) => setWhen(e.target.value)} /></Field>
       <div className="flex flex-wrap gap-2">{quick.map(([label, d]) => <button key={label} type="button" className="btn-soft px-2.5 py-1.5 text-xs" onClick={() => setWhen(localInput(d))}>{label}</button>)}</div>
-      <p className="text-xs text-ink-muted">{t("Le message part à l'heure choisie, ou dès que quelqu'un de votre espace ouvre Jigi ensuite.")}</p>
+      <p className="text-xs text-ink-muted">{t("Le message part à l'heure choisie, même si vous n'êtes pas connecté.")}</p>
       <ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={busy}>{t("Programmer")}</button>
     </form></Modal>
   );

@@ -2,13 +2,26 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Pressable, Share, View } from "react-native";
-import type { MeetingDto } from "../../src/lib/types";
+import type { MeetingDto, RoomMessage } from "../../src/lib/types";
 import { api } from "@/api";
 import { openRoom } from "@/call";
 import { dayLabel, time } from "@/format";
-import { BRAND, Button, GREEN, RED, T, useColors } from "@/ui";
+import { Sheet } from "@/sheet";
+import { BRAND, Button, GREEN, Notice, RED, T, useColors } from "@/ui";
+import { usePoll } from "@/use-poll";
 import { t } from "@/i18n";
 
+/** Discussion écrite pendant la réunion, relue après coup. */
+function ChatLog({ m, onClose }: { m: MeetingDto; onClose: () => void }) {
+  const { data, error } = usePoll<RoomMessage[]>(`/meetings/${m.id}/messages`, 60_000);
+  return <Sheet title={t`Discussion · ${m.title}`} open onClose={onClose}>{!!error && <Notice>{error}</Notice>}{data?.map((x) => <View key={x.id} style={{ paddingHorizontal: 20, paddingVertical: 8, gap: 2 }}><T soft size={12}><T size={12} bold>{x.own ? t("Vous") : x.name}</T> · {time(x.at)}</T><T selectable>{x.text}</T></View>)}</Sheet>;
+}
+/** Bouton d'ouverture de cette discussion, absent si rien n'a été écrit. */
+export function ChatButton({ m }: { m: MeetingDto }) {
+  const c = useColors(), [open, setOpen] = useState(false), label = `${t("Discussion de la réunion")} (${m.messages})`;
+  if (!m.messages) return null;
+  return <><Pressable accessibilityRole="button" onPress={() => setOpen(true)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, opacity: pressed ? 0.6 : 1 })}><Ionicons name="chatbubble-ellipses-outline" size={17} color={c.link} /><T size={14} bold style={{ color: c.link }}>{label}</T></Pressable>{open && <ChatLog m={m} onClose={() => setOpen(false)} />}</>;
+}
 export const shareMeeting = (title: string, url: string) => Share.share({ message: `${title}\n${url}` }).catch(() => {});
 const end = (m: MeetingDto) => new Date(new Date(m.startAt).getTime() + m.durationMin * 60_000).toISOString();
 
@@ -29,6 +42,7 @@ export function MeetingCard({ m, day, onChange }: { m: MeetingDto; day?: boolean
       {!past && !!m.myResponse && !m.isHost && <View accessibilityRole="radiogroup" accessibilityLabel={t("Votre réponse")} style={{ flexDirection: "row", gap: 8 }}>{([["ACCEPTED", t("Je viens")], ["TENTATIVE", t("Peut-être")], ["DECLINED", t("Non")]] as const).map(([v, label]) => { const on = m.myResponse === v; return <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={label} disabled={busy} onPress={() => void act(() => api(`/meetings/${m.id}/rsvp`, "POST", { response: v }))} style={{ flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 10, borderWidth: 1, borderColor: on ? BRAND : c.line, backgroundColor: on ? c.tint : undefined }}><T size={14} bold={on} style={on ? { color: c.link } : undefined}>{label}</T></Pressable>; })}</View>}
       {!past && <Button tone={live ? "primary" : "soft"} title={m.isHost && !live ? t("Démarrer") : t("Rejoindre")} onPress={() => void openRoom(m.code)} />}
       {!past && <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{small(t("Partager"), "share-outline", () => void shareMeeting(m.title, m.url))}{mine && small(t("Modifier"), "create-outline", () => router.push({ pathname: "/planifier", params: { id: m.id, titre: m.title, debut: m.startAt, duree: String(m.durationMin), description: m.description ?? "" } }))}{mine && small(t("Annuler"), "close-circle-outline", ask, RED)}</View>}
+      {past && <ChatButton m={m} />}
       {past && m.recordings > 0 && small(t("Enregistrement et compte rendu"), "document-text-outline", () => router.push({ pathname: "/reunion/[id]", params: { id: m.id } }))}
     </View>
   );

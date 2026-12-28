@@ -35,3 +35,13 @@ export async function removeObject(key: string) {
   const { base, client } = config(), r = await client.fetch(`${base}/${key}`, { method: "DELETE", signal: AbortSignal.timeout(8000) });
   if (!r.ok && r.status !== 404) throw new Error(`Stockage : HTTP ${r.status}`);
 }
+export async function putMark(key: string) {
+  const { base, client } = config(), r = await client.fetch(`${base}/${key}`, { method: "PUT", body: "1", signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`Stockage : HTTP ${r.status}`);
+}
+/** Mille premières clés, dans l'ordre alphabétique. */
+export async function listKeys(prefix: string): Promise<string[]> {
+  const { base, client } = config(), r = await client.fetch(`${base}?list-type=2&prefix=${encodeURIComponent(prefix)}`, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`Stockage : HTTP ${r.status}`);
+  return [...(await r.text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => decodeURIComponent(m[1]!));
+}

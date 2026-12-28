@@ -6,6 +6,7 @@ import { access, sendMessage } from "./chat";
 import { withTenant, type Tx } from "./db";
 import { ApiError, forbidden, notFound } from "./http";
 import type { AppSession } from "./session";
+import { wakeAt } from "./wake";
 
 const MIN = 60_000, YEAR = 366 * 86_400_000, MAX = 50, last = new Map<string, number>();
 const dto = (r: ScheduledMessage): ScheduledDto => ({ id: r.id, body: r.body, sendAt: r.sendAt.toISOString(), failed: r.failed });
@@ -21,6 +22,8 @@ export async function schedule(tx: Tx, s: AppSession, conversationId: string, p:
   if (!(wait > 0)) throw new ApiError(422, "past", "Choisissez une date à venir.");
   if (wait > YEAR) throw new ApiError(422, "far", "Choisissez une date dans les douze prochains mois.");
   if ((await tx.scheduledMessage.count({ where: { senderId: s.membershipId } })) >= MAX) throw new ApiError(409, "full", "Vous avez déjà 50 messages programmés.");
+  // Repère perdu : l'activité d'un membre reste là pour rattraper l'envoi.
+  after(async () => { try { await wakeAt(sendAt, s.tenantId); } catch (e) { console.error(JSON.stringify({ at: "wake", error: (e as Error).name })); } });
   return dto(await tx.scheduledMessage.create({ data: { tenantId: s.tenantId, conversationId, senderId: s.membershipId, body: p.body, sendAt } }));
 }
 /** Annule, ou envoie tout de suite. */
@@ -32,14 +35,15 @@ export async function settle(tx: Tx, s: AppSession, id: string, now: boolean) {
 }
 
 /**
- * Envoie ce qui est arrivé à échéance. Sans planificateur : l'activité d'un membre de l'espace le déclenche, au plus une fois
- * par minute et par serveur. Le verrou de ligne et l'identifiant réutilisé garantissent un envoi unique.
+ * Envoie ce qui est arrivé à échéance. La tâche planifiée le fait à l'heure dite ; l'activité d'un membre sert de rattrapage.
+ * Le verrou de ligne et l'identifiant réutilisé garantissent un envoi unique.
  */
+export async function dispatch(tenantId: string) { while (await one(tenantId)); }
 export function dispatchLater(tenantId: string) {
   if (Date.now() - (last.get(tenantId) ?? 0) < MIN / 4) return;
   if (last.size > 5000) last.clear();
   last.set(tenantId, Date.now());
-  after(async () => { try { while (await one(tenantId)); } catch (e) { console.error(JSON.stringify({ at: "scheduled", error: (e as Error).name })); } });
+  after(async () => { try { await dispatch(tenantId); } catch (e) { console.error(JSON.stringify({ at: "scheduled", error: (e as Error).name })); } });
 }
 async function one(tenantId: string): Promise<boolean> {
   let id: string | undefined;
