@@ -1,9 +1,10 @@
 "use client";
-import { ConnectionQuality, ConnectionState, DisconnectReason, Room, RoomEvent, Track, VideoPresets, VideoQuality, AudioPresets, type RemoteTrackPublication } from "livekit-client";
+import { ConnectionQuality, ConnectionState, DisconnectReason, Room, RoomEvent, Track, VideoPresets, VideoQuality, AudioPresets, type LocalVideoTrack, type RemoteTrackPublication } from "livekit-client";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import type { RoomMessage } from "@/lib/types";
+import { blurSupported, blurWanted, createBlur, rememberBlur, setBlur } from "./blur";
 
 /** auto : qualité adaptée au réseau · eco : 360p au plus · audio : aucune vidéo reçue ni envoyée. */
 export type Mode = "auto" | "eco" | "audio";
@@ -42,7 +43,7 @@ export function useRoom(code: string, onEnd: (why: Ending) => void) {
     videoCaptureDefaults: { resolution: VideoPresets.h720.resolution },
     publishDefaults: { simulcast: true, videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360], audioPreset: AudioPresets.speech, dtx: true, red: true, stopMicTrackOnMute: false },
   }));
-  const [, render] = useReducer((n: number) => n + 1, 0), [mode, setModeState] = useState<Mode>("auto"), [chat, setChat] = useState<ChatLine[]>([]), [megabytes, setMegabytes] = useState(0), [notice, setNotice] = useState(""), [reactions, setReactions] = useState<Reaction[]>([]), reacted = useRef(0);
+  const [, render] = useReducer((n: number) => n + 1, 0), [mode, setModeState] = useState<Mode>("auto"), [chat, setChat] = useState<ChatLine[]>([]), [megabytes, setMegabytes] = useState(0), [notice, setNotice] = useState(""), [reactions, setReactions] = useState<Reaction[]>([]), reacted = useRef(0), [blur, setBlurState] = useState(false), [canBlur, setCanBlur] = useState(false), blurRef = useRef(false);
   const modeRef = useRef<Mode>("auto"), end = useRef(onEnd); end.current = onEnd;
 
   /** Réaction passagère : affichée quatre secondes, jamais gardée. */
@@ -91,23 +92,37 @@ export function useRoom(code: string, onEnd: (why: Ending) => void) {
   const setMode = useCallback((m: Mode) => {
     modeRef.current = m; setModeState(m); applyMode(room, m);
     if (m === "audio") void guard(() => room.localParticipant.setCameraEnabled(false));
-    else if (room.localParticipant.isCameraEnabled) void guard(async () => { await room.localParticipant.setCameraEnabled(false); await room.localParticipant.setCameraEnabled(true, camera(m)); });
+    else if (room.localParticipant.isCameraEnabled) void guard(async () => { await room.localParticipant.setCameraEnabled(false); await camOn(m); });
   }, [room, guard]);
+  const slow = useRef(() => {});
+  /** Flou voulu mais impossible : la caméra reste coupée plutôt que de montrer la pièce sans prévenir. */
+  const camOn = async (m: Mode) => {
+    const pub = room.localParticipant.getTrackPublication(Track.Source.Camera);
+    if (blurRef.current && !pub) await room.localParticipant.setCameraEnabled(true, { ...camera(m), processor: await createBlur(() => slow.current()) });
+    else { if (blurRef.current && pub?.videoTrack) await setBlur(pub.videoTrack as LocalVideoTrack, true, () => slow.current()); await room.localParticipant.setCameraEnabled(true, camera(m)); }
+  };
+  const toggleBlur = (on: boolean, note?: string) => guard(async () => {
+    const track = room.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as LocalVideoTrack | undefined;
+    if (track) await setBlur(track, on, () => slow.current());
+    blurRef.current = on; setBlurState(on); rememberBlur(on); if (note) tell(note);
+  });
+  slow.current = () => void toggleBlur(false, t("Flou arrêté : cet appareil est trop lent pour le garder fluide."));
+  useEffect(() => { void blurSupported().then(setCanBlur); }, []);
   const camera = (m: Mode) => (m === "eco" ? { resolution: { ...VideoPresets.h360.resolution, frameRate: 15 } } : undefined);
   const me = room.localParticipant;
   return {
     room, mode, setMode, chat, reactions, megabytes, notice, state: room.state, reconnecting: room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting, quality: me.connectionQuality as ConnectionQuality,
-    connect: async (url: string, token: string, o: { mic: boolean; cam: boolean; mode: Mode; micId?: string; camId?: string }) => {
+    connect: async (url: string, token: string, o: { mic: boolean; cam: boolean; mode: Mode; blur: boolean; micId?: string; camId?: string }) => {
       modeRef.current = o.mode; setModeState(o.mode);
       if (o.micId) room.options.audioCaptureDefaults = { ...room.options.audioCaptureDefaults, deviceId: o.micId };
       if (o.camId) room.options.videoCaptureDefaults = { ...room.options.videoCaptureDefaults, deviceId: o.camId };
       await room.connect(url, token); applyMode(room, o.mode); void room.startAudio().catch(() => {});
       if (o.mic && allowed(room, Track.Source.Microphone)) await guard(() => me.setMicrophoneEnabled(true));
-      if (o.cam && o.mode !== "audio") await guard(() => me.setCameraEnabled(true, camera(o.mode)));
+      if (o.cam && o.mode !== "audio") { blurRef.current = o.blur && blurWanted(); setBlurState(blurRef.current); await guard(() => camOn(o.mode)); }
       render();
     },
     toggleMic: () => !allowed(room, Track.Source.Microphone) ? tell(t("L'hôte a réservé la parole. Levez la main pour la demander.")) : guard(() => me.setMicrophoneEnabled(!me.isMicrophoneEnabled)),
-    toggleCam: () => guard(async () => { if (modeRef.current === "audio") { modeRef.current = "eco"; setModeState("eco"); applyMode(room, "eco"); } await me.setCameraEnabled(!me.isCameraEnabled, camera(modeRef.current)); }),
+    toggleCam: () => guard(async () => { if (modeRef.current === "audio") { modeRef.current = "eco"; setModeState("eco"); applyMode(room, "eco"); } if (me.isCameraEnabled) await me.setCameraEnabled(false); else await camOn(modeRef.current); }), blur, canBlur, toggleBlur: () => toggleBlur(!blurRef.current),
     toggleScreen: () => guard(() => me.isScreenShareEnabled ? me.setScreenShareEnabled(false) : me.setScreenShareEnabled(true, screenOptions(), SCREEN_SOUND)),
     toggleHand: () => guard(() => me.setAttributes({ main: me.attributes.main ? "" : String(Date.now()) })),
     react: (emoji: string) => guard(async () => { if (Date.now() - reacted.current < 300) return; reacted.current = Date.now(); show(me.name || "Vous", emoji); await me.publishData(new TextEncoder().encode(emoji), { reliable: true, topic: "reaction" }); }),

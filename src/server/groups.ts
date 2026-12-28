@@ -49,6 +49,7 @@ export async function handOver(tx: Tx, gone: string[]) {
 export async function leaveEverything(tx: Tx, ids: string[]) {
   await tx.picture.deleteMany({ where: { membershipId: { in: ids } } });
   await tx.teamMember.deleteMany({ where: { membershipId: { in: ids } } });
+  await tx.scheduledMessage.deleteMany({ where: { senderId: { in: ids } } });
   await tx.conversationMember.deleteMany({ where: { membershipId: { in: ids }, conversation: { kind: { not: "DM" } } } });
   await handOver(tx, ids);
 }

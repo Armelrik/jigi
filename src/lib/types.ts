@@ -22,10 +22,14 @@ export interface DailyRunDto {
 }
 export interface SecurityDto { hasPassword: boolean; mfa: boolean; mfaAvailable: boolean; recoveryLeft: number; sessions: { id: string; current: boolean; mobile: boolean; agent: string | null; createdAt: string; lastSeenAt: string }[] }
 export interface MessageDto {
-  id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL"; body: string;
+  id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL" | "POLL"; body: string;
   createdAt: string; edited: boolean; deleted: boolean; replyTo: { id: string; name: string; excerpt: string } | null;
   reactions: { emoji: string; by: string[] }[]; call: { code: string; live: boolean; audioOnly: boolean } | null; files: FileDto[];
+  pinned: boolean; poll: PollDto | null;
 }
+/** `by` est null quand le sondage est anonyme. */
+export interface PollDto { multiple: boolean; anonymous: boolean; closed: boolean; voters: number; mine: string[]; options: { id: string; label: string; votes: number; by: string[] | null }[] }
+export interface ScheduledDto { id: string; body: string; sendAt: string; failed: boolean }
 export interface MessagePage { messages: MessageDto[]; rev: number; hasMore: boolean }
 export interface MeetingDto {
   /** Fait partie d'une réunion répétée. */

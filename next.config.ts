@@ -6,7 +6,7 @@ const media = process.env.LIVEKIT_URL ? [process.env.LIVEKIT_URL, process.env.LI
 // Fichiers joints : envoi direct et aperçu des images, écoute des messages vocaux.
 const files = process.env.S3_ENDPOINT ? [new URL(process.env.S3_ENDPOINT).origin] : [];
 const csp = [
-  "default-src 'self'", `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'", `img-src ${["'self'", "data:", "blob:", ...files].join(" ")}`, "font-src 'self' data:",
+  "default-src 'self'", `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'", `img-src ${["'self'", "data:", "blob:", ...files].join(" ")}`, "font-src 'self' data:",
   `connect-src 'self' ${[...media, ...files, "https://realtime.ably.io", ...(dev ? ["ws:"] : [])].join(" ")}`,
   `media-src ${["'self'", "blob:", ...files].join(" ")}`, "worker-src 'self' blob:", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
   ...(process.env.VERCEL ? ["upgrade-insecure-requests"] : []),
@@ -24,6 +24,6 @@ export default {
       { key: "Content-Security-Policy", value: csp }, { key: "X-Frame-Options", value: "DENY" }, { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }, { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
       { key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=()" }
-    ] }, { source: PRIVATE, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] }];
+    ] }, { source: "/vision/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=604800" }] }, { source: PRIVATE, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] }];
   },
 } satisfies NextConfig;

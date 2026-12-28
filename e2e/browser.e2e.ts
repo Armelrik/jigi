@@ -82,3 +82,12 @@ test("planifier, contacts, paramètres, et navigation au clavier", async () => {
   await pages.moussa!.goto(BASE); await pages.moussa!.getByText("Daily produit").waitFor(); await shot(pages.moussa!, "accueil-mobile");
   assert.deepEqual(errors, []);
 });
+
+test("flou d'arrière-plan : aperçu, envoi flouté, arrêt en réunion, aucun service extérieur", async () => {
+  const { awa, moussa } = pages as Record<string, Page>, out: string[] = []; awa!.on("request", (r) => { if (!/^(blob|data):/.test(r.url()) && !["localhost", "127.0.0.1"].includes(new URL(r.url()).hostname)) out.push(r.url()); });
+  const { meeting } = await a.ok("POST", "/meetings", { kind: "INSTANT", inviteeIds: [(await m.ok("GET", "/me")).membershipId] }); await awa!.goto(`${BASE}/r/${meeting.code}`); const box = awa!.getByLabel("Flouter l'arrière-plan"); await box.check(); await awa!.getByText("Préparation du flou…").waitFor({ state: "detached", timeout: 40_000 }); assert.equal(await box.isChecked(), true); await awa!.waitForFunction(() => { const v = document.querySelector("video"); return !!v && v.videoWidth > 0; }); await shot(awa!, "flou-avant");
+  await awa!.getByRole("button", { name: /^(Démarrer|Rejoindre)$/ }).click(); await moussa!.goto(`${BASE}/r/${meeting.code}`); await moussa!.getByRole("button", { name: /^(Démarrer|Rejoindre)$/ }).click(); await playing(moussa!, "Awa Koné"); await shot(awa!, "flou"); const btn = awa!.getByLabel("Flouter l'arrière-plan");
+  // Rendu logiciel ici : l'appareil peut être jugé trop lent, le flou s'arrête alors avec une explication.
+  if ((await btn.getAttribute("aria-pressed")) === "true") await btn.click().catch(() => {}); await awa!.locator('[aria-label="Flouter l\'arrière-plan"][aria-pressed=false]').waitFor({ timeout: 20_000 }); await playing(moussa!, "Awa Koné"); await awa!.getByLabel("Couper la caméra").click(); await moussa!.locator('[data-name="Awa Koné"][data-video=off]').waitFor(); await awa!.getByLabel("Activer la caméra").click(); await playing(moussa!, "Awa Koné");
+  assert.deepEqual(out, []); assert.deepEqual(errors, []); await awa!.getByLabel("Quitter").click(); await awa!.getByRole("button", { name: "Terminer pour tout le monde" }).click();
+});

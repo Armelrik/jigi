@@ -7,27 +7,36 @@ import { cn } from "@/lib/cn";
 import { range } from "@/lib/format";
 import type { RoomInfo } from "@/lib/types";
 import type { Mode } from "./use-room";
+import { LocalVideoTrack } from "livekit-client";
+import { blurSupported, blurWanted, rememberBlur, setBlur } from "./blur";
 import { LangSwitch } from "@/components/auth/lang";
 import { t } from "@/lib/i18n";
 
-export interface Choice { name: string; mic: boolean; cam: boolean; mode: Mode; micId?: string; camId?: string }
+export interface Choice { name: string; mic: boolean; cam: boolean; mode: Mode; blur: boolean; micId?: string; camId?: string }
 
 export function Prejoin({ info, logo, busy, error, onJoin }: { info: RoomInfo; logo: string | null; busy: boolean; error: string; onJoin: (c: Choice) => void }) {
   const [name, setName] = useState(""), [mic, setMic] = useState(true), [cam, setCam] = useState(!info.audioOnly), [lite, setLite] = useState(false), [warn, setWarn] = useState(""), [devices, setDevices] = useState<MediaDeviceInfo[]>([]), [micId, setMicId] = useState<string>(), [camId, setCamId] = useState<string>();
-  const video = useRef<HTMLVideoElement>(null), [level, setLevel] = useState(0);
+  const video = useRef<HTMLVideoElement>(null), [level, setLevel] = useState(0), [canBlur, setCanBlur] = useState(false), [blur, setBlurOn] = useState(false), [preparing, setPreparing] = useState(false);
+  useEffect(() => { void blurSupported().then((ok) => { setCanBlur(ok); setBlurOn(ok && blurWanted()); }); }, []);
   useEffect(() => { try { setName(localStorage.getItem("jigi-guest-name") ?? ""); const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection; if (c?.saveData || /2g|3g/.test(c?.effectiveType ?? "")) { setLite(true); setCam(false); } } catch { /* stockage refusé */ } }, []);
   useEffect(() => {
-    let stream: MediaStream | null = null, off = false, ctx: AudioContext | null = null, timer: ReturnType<typeof setInterval> | undefined;
+    let stream: MediaStream | null = null, track: LocalVideoTrack | null = null, off = false, ctx: AudioContext | null = null, timer: ReturnType<typeof setInterval> | undefined;
     if (!mic && !cam) { setLevel(0); return; }
     if (!navigator.mediaDevices?.getUserMedia) { setWarn(t("Ce navigateur ne permet pas les appels. Utilisez une version récente de Chrome, Edge, Firefox ou Safari.")); return; }
     navigator.mediaDevices.getUserMedia({ audio: mic ? { deviceId: micId } : false, video: cam ? { deviceId: camId, width: 640, height: 360 } : false }).then(async (s) => {
       if (off) { s.getTracks().forEach((t) => t.stop()); return; }
       stream = s; setWarn(""); setDevices(await navigator.mediaDevices.enumerateDevices());
       if (video.current) video.current.srcObject = cam ? s : null;
+      if (cam && blur) {
+        // Aperçu flouté comme le verront les autres (image normale, visible de soi seul, le temps de la préparation) ; en cas d'échec, on le dit et on revient à l'image normale.
+        setPreparing(true); track = new LocalVideoTrack(s.getVideoTracks()[0]!, undefined, true);
+        try { await setBlur(track, true); if (!off && video.current) track.attach(video.current); } catch { if (!off) { setBlurOn(false); rememberBlur(false); setWarn(t("Le flou n'est pas possible sur cet appareil.")); } }
+        setPreparing(false); if (off) { track.stop(); return; }
+      }
       if (mic) { ctx = new AudioContext(); const a = ctx.createAnalyser(); a.fftSize = 256; ctx.createMediaStreamSource(s).connect(a); const buf = new Uint8Array(a.frequencyBinCount); timer = setInterval(() => { a.getByteFrequencyData(buf); setLevel(Math.min(1, buf.reduce((n, x) => n + x, 0) / buf.length / 60)); }, 120); }
-    }, (e: Error) => { if (!off) setWarn(e.name === "NotAllowedError" ? t("Le navigateur bloque le micro ou la caméra. Autorisez-les, ou rejoignez sans.") : t("Micro ou caméra introuvable. Vous pouvez rejoindre et écouter.")); });
-    return () => { off = true; clearInterval(timer); void ctx?.close(); stream?.getTracks().forEach((t) => t.stop()); };
-  }, [mic, cam, micId, camId]);
+    }, (e: Error) => { setPreparing(false); if (!off) setWarn(e.name === "NotAllowedError" ? t("Le navigateur bloque le micro ou la caméra. Autorisez-les, ou rejoignez sans.") : t("Micro ou caméra introuvable. Vous pouvez rejoindre et écouter.")); });
+    return () => { off = true; clearInterval(timer); void ctx?.close(); track?.stop(); stream?.getTracks().forEach((t) => t.stop()); };
+  }, [mic, cam, micId, camId, blur]);
   const pickers = (kind: MediaDeviceKind) => devices.filter((d) => d.kind === kind && d.deviceId);
   const round = "grid h-12 w-12 place-items-center rounded-full text-white transition";
   return (
@@ -40,11 +49,12 @@ export function Prejoin({ info, logo, busy, error, onJoin }: { info: RoomInfo; l
             {!info.audioOnly && <button onClick={() => setCam(!cam)} className={cn(round, cam ? "bg-navy-700" : "bg-red-600")} aria-label={cam ? t("Couper la caméra") : t("Activer la caméra")}>{cam ? <Video /> : <VideoOff />}</button>}
           </div>
         </div>
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); try { if (name) localStorage.setItem("jigi-guest-name", name); } catch { /* stockage refusé */ } onJoin({ name, mic, cam, mode: lite ? (cam ? "eco" : "audio") : info.audioOnly ? "audio" : "auto", micId, camId }); }}>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); try { if (name) localStorage.setItem("jigi-guest-name", name); } catch { /* stockage refusé */ } onJoin({ name, mic, cam, mode: lite ? (cam ? "eco" : "audio") : info.audioOnly ? "audio" : "auto", blur, micId, camId }); }}>
           <div>{logo && <OrgLogo src={logo} className="mb-4 h-16 max-w-40 border border-line p-1.5" />}<h1 className="font-display text-2xl font-bold">{info.title}</h1><p className="mt-1 text-sm text-ink-muted">{info.kind === "SCHEDULED" ? range(info.startAt, 0).replace(/ – .*/, "") + " · " : ""}{t("Organisé par")}{" "}{info.hostName}, {info.org}</p></div>
           {info.me.memberName ? <p className="text-sm">{t("Vous entrez en tant que")}{" "}<b>{info.me.memberName}</b>.</p> : <label className="block text-sm font-medium">{t("Votre nom")}<input className="field mt-1.5" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={60} autoComplete="name" /></label>}
           {([["audioinput", t("Micro"), micId, setMicId], ["videoinput", t("Caméra"), camId, setCamId]] as const).map(([kind, label, value, set]) => pickers(kind).length > 1 && <label key={kind} className="block text-sm font-medium">{label}<select className="field mt-1.5" value={value ?? ""} onChange={(e) => set(e.target.value)}>{pickers(kind).map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label || label}</option>)}</select></label>)}
           <label className="card flex items-start gap-3 p-3 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={lite} onChange={(e) => setLite(e.target.checked)} /><span><b className="font-semibold">{t("Jigi Lite")}</b><span className="block text-xs text-ink-muted">{t("Priorité à la voix et vidéo réduite, pour un réseau lent ou un forfait limité.")}</span></span></label>
+          {canBlur && cam && <label className="card flex items-start gap-3 p-3 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={blur} disabled={preparing} onChange={(e) => { setBlurOn(e.target.checked); setPreparing(e.target.checked); rememberBlur(e.target.checked); }} /><span><b className="font-semibold">{t("Flouter l'arrière-plan")}</b><span className="block text-xs text-ink-muted">{preparing ? t("Préparation du flou…") : t("Calculé sur votre appareil, sans rien envoyer ailleurs. Consomme plus de batterie.")}</span></span></label>}
           {info.recording && <p role="status" className="rounded-lg bg-red-500/10 px-3 py-2 text-sm font-medium">{t("Cette réunion est enregistrée. En la rejoignant, vous serez enregistré aussi.")}</p>}
           {warn && <p role="status" className="rounded-lg bg-amber-500/15 px-3 py-2 text-sm">{warn}</p>}<ErrorNote>{error}</ErrorNote>
           <button className="btn-primary w-full py-3 text-base" disabled={busy || !info.mediaReady}>{busy ? t("Connexion…") : info.me.isHost && info.state === "SCHEDULED" ? t("Démarrer") : t("Rejoindre")}</button>

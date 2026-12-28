@@ -1,7 +1,7 @@
 "use client";
 import { ConnectionQuality, Track, type Participant } from "livekit-client";
 import { useEffect, useRef, useState } from "react";
-import { Hand, Link2, Lock, LockOpen, MessageCircle, Mic, MoreVertical, MicOff, MonitorUp, PhoneOff, SendHorizontal, Shield, SignalHigh, SignalLow, SignalMedium, Smile, UserMinus, Users, Video, VideoOff, Wifi, X } from "lucide-react";
+import { Hand, Link2, Lock, LockOpen, MessageCircle, Mic, MoreVertical, MicOff, MonitorUp, PhoneOff, SendHorizontal, Shield, SignalHigh, SignalLow, SignalMedium, Smile, Sparkles, UserMinus, Users, Video, VideoOff, Wifi, X } from "lucide-react";
 import { Avatar, Badge, Modal } from "@/components/ui";
 import { api, message } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -31,12 +31,13 @@ function Sound({ p }: { p: Participant }) {
   useEffect(() => { const els = [mic, screen].flatMap((t) => (t ? [{ t, el: t.attach() }] : [])); return () => els.forEach(({ t, el }) => { t.detach(el); el.remove(); }); }, [mic, screen]);
   return null;
 }
-function Tile({ p, small, photo }: { p: Participant; small?: boolean; photo?: string }) {
+function Tile({ p, small, photo, blur }: { p: Participant; small?: boolean; photo?: string; /** Sa propre vignette : bouton de flou. */ blur?: { on: boolean; toggle: () => void } }) {
   const cam = p.isCameraEnabled && p.getTrackPublication(Track.Source.Camera)?.track;
   return (
     <figure data-testid="tile" data-name={p.name} data-video={cam ? "on" : "off"} className={cn("relative min-h-0 overflow-hidden rounded-xl bg-navy-800 outline-2 -outline-offset-2", p.isSpeaking ? "outline outline-accent-400" : "outline-transparent", small && "aspect-video w-40 shrink-0 lg:w-full")}>
       {cam ? <Media p={p} source={Track.Source.Camera} /> : <div className={cn("grid h-full place-items-center", small && "pb-7")}><Avatar name={p.name || "?"} photo={photo} size={small ? 40 : 88} /></div>}
       {p.attributes.main && <span className="absolute left-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-sun-400 text-navy-950" title={t("Main levée")}><Hand className="h-4 w-4" /><span className="sr-only">{t("Main levée")}</span></span>}
+      {cam && p.isLocal && blur && <button onClick={blur.toggle} aria-pressed={blur.on} aria-label={t("Flouter l'arrière-plan")} title={t("Flouter l'arrière-plan")} className={cn("absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full", blur.on ? "bg-brand-500" : "bg-navy-950/75 hover:bg-navy-700")}><Sparkles className="h-4 w-4" /></button>}
       <figcaption className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 text-xs text-white"><span className="truncate rounded-md bg-navy-950/75 px-2 py-1">{p.name}{p.isLocal && ` ${t("(vous)")}`}</span>{!p.isMicrophoneEnabled && <span className="rounded-md bg-navy-950/75 p-1"><MicOff className="h-3.5 w-3.5" /><span className="sr-only">{t("Micro coupé")}</span></span>}</figcaption>
     </figure>
   );
@@ -71,6 +72,7 @@ export function Stage({ r, info, code, refresh }: { r: ReturnType<typeof useRoom
   const q = QUALITY[r.quality], elapsed = Math.floor((now - start) / 1000), left = info.endsAt ? Math.ceil((Date.parse(info.endsAt) - now) / 60_000) : null;
   const control = async (action: string, attendeeId?: string) => { setErr(""); try { await api(`/meetings/${info.meetingId}/control`, "POST", { action, attendeeId }); refresh(); } catch (e) { setErr(message(e)); } };
   const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices && "getDisplayMedia" in navigator.mediaDevices && allowed(r.room, Track.Source.ScreenShare), canSpeak = allowed(r.room, Track.Source.Microphone), hands = all.some((p) => p.attributes.main);
+  const blur = r.canBlur ? { on: r.blur, toggle: () => void r.toggleBlur() } : undefined;
   const cols = all.length <= 1 ? "grid-cols-1" : all.length <= 4 ? "grid-cols-2" : all.length <= 9 ? "grid-cols-2 md:grid-cols-3" : "grid-cols-3 md:grid-cols-4";
   const ctl = "relative grid aspect-square min-w-0 max-w-12 flex-1 place-items-center max-sm:[&_svg]:h-5 max-sm:[&_svg]:w-5 rounded-full bg-navy-700 text-white transition hover:bg-navy-600 sm:max-w-14", pill = "flex items-center gap-2 rounded-full bg-navy-800 px-3 py-1.5 text-xs font-medium sm:text-sm";
   return (
@@ -88,8 +90,8 @@ export function Stage({ r, info, code, refresh }: { r: ReturnType<typeof useRoom
       {info.waiting.length > 0 && <div className="mx-3 mb-2 space-y-2 rounded-xl bg-navy-800 p-3" role="alert"><p className="text-sm font-semibold">{t("Dans la salle d'attente")}</p>{info.waiting.map((w) => <div key={w.id} className="flex items-center gap-2 text-sm"><Avatar name={w.name} photo={info.photos[w.id]} size={30} /><span className="min-w-0 flex-1 truncate">{w.name}{w.guest && <span className="text-xs text-slate-400">{" "}{t("· invité externe")}</span>}</span><button className="btn bg-navy-600 px-3 py-1.5" onClick={() => control("deny", w.id)}>{t("Refuser")}</button><button className="btn-primary px-3 py-1.5" onClick={() => control("admit", w.id)}>{t("Admettre")}</button></div>)}</div>}
       <div className="flex min-h-0 flex-1 gap-3 px-3">
         <div className={cn("min-h-0 min-w-0 flex-1", panel && "hidden md:block")}>
-          {sharer ? <div className="flex h-full flex-col gap-2 lg:flex-row"><div className="relative min-h-0 flex-1 rounded-xl bg-black">{sharer.isLocal ? <Shared p={sharer} sound={withSound} stop={() => void r.toggleScreen()} /> : <Media p={sharer} source={Track.Source.ScreenShare} contain />}<span className="absolute left-2 top-2 rounded-md bg-navy-950/75 px-2 py-1 text-xs">{sharer.isLocal ? t("Votre écran") : <>{t("Écran de")}{" "}{sharer.name}</>}{withSound && ` · ${t("avec le son")}`}</span></div><div className="flex shrink-0 gap-2 overflow-auto lg:w-48 lg:flex-col">{all.map((p) => <Tile key={p.identity} p={p} photo={info.photos[p.identity]} small />)}</div></div>
-            : <div className={cn("grid h-full auto-rows-fr gap-2", cols, all.length === 2 && "max-sm:grid-cols-1")}>{all.map((p) => <Tile key={p.identity} p={p} photo={info.photos[p.identity]} />)}</div>}
+          {sharer ? <div className="flex h-full flex-col gap-2 lg:flex-row"><div className="relative min-h-0 flex-1 rounded-xl bg-black">{sharer.isLocal ? <Shared p={sharer} sound={withSound} stop={() => void r.toggleScreen()} /> : <Media p={sharer} source={Track.Source.ScreenShare} contain />}<span className="absolute left-2 top-2 rounded-md bg-navy-950/75 px-2 py-1 text-xs">{sharer.isLocal ? t("Votre écran") : <>{t("Écran de")}{" "}{sharer.name}</>}{withSound && ` · ${t("avec le son")}`}</span></div><div className="flex shrink-0 gap-2 overflow-auto lg:w-48 lg:flex-col">{all.map((p) => <Tile key={p.identity} p={p} photo={info.photos[p.identity]} blur={blur} small />)}</div></div>
+            : <div className={cn("grid h-full auto-rows-fr gap-2", cols, all.length === 2 && "max-sm:grid-cols-1")}>{all.map((p) => <Tile key={p.identity} p={p} photo={info.photos[p.identity]} blur={blur} />)}</div>}
         </div>
         {panel && <aside className="flex w-full flex-col rounded-xl bg-navy-800 md:w-80" aria-label={panel === "chat" ? t("Discussion de la réunion") : t("Participants")}>
           <div className="flex items-center justify-between border-b border-navy-600 px-4 py-3 font-semibold">{panel === "chat" ? t("Discussion") : t`Participants (${all.length})`}<button onClick={() => setPanel(null)} aria-label={t("Fermer")}><X className="h-5 w-5" /></button></div>

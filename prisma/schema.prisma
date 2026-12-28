@@ -75,6 +75,7 @@ enum Visibility {
 enum MessageKind {
   TEXT
   CALL
+  POLL
 }
 
 enum MeetingKind {
@@ -372,6 +373,9 @@ model Message {
   reactions      Reaction[]
   mentions       Mention[]
   files          File[]
+  pinnedAt       DateTime?    @map("pinned_at") @db.Timestamptz
+  pinnedBy       String?      @map("pinned_by") @db.Uuid
+  poll           Poll?
 
   @@unique([tenantId, id])
   @@unique([conversationId, clientId])
@@ -379,6 +383,63 @@ model Message {
   @@index([conversationId, rev])
   @@index([tenantId, createdAt])
   @@map("messages")
+}
+
+/// Sondage : la question est le texte du message.
+model Poll {
+  messageId String       @id @map("message_id") @db.Uuid
+  tenantId  String       @map("tenant_id") @db.Uuid
+  multiple  Boolean
+  /// Vrai : les noms des votants ne quittent jamais le serveur.
+  anonymous Boolean
+  closedAt  DateTime?    @map("closed_at") @db.Timestamptz
+  message   Message      @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Cascade)
+  options   PollOption[]
+
+  @@unique([tenantId, messageId])
+  @@map("polls")
+}
+
+model PollOption {
+  id        String     @id @default(uuid()) @db.Uuid
+  tenantId  String     @map("tenant_id") @db.Uuid
+  messageId String     @map("message_id") @db.Uuid
+  position  Int
+  label     String
+  poll      Poll       @relation(fields: [tenantId, messageId], references: [tenantId, messageId], onDelete: Cascade)
+  votes     PollVote[]
+
+  @@unique([tenantId, id])
+  @@unique([messageId, position])
+  @@map("poll_options")
+}
+
+model PollVote {
+  optionId     String     @map("option_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  option       PollOption @relation(fields: [tenantId, optionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([optionId, membershipId])
+  @@index([tenantId, membershipId])
+  @@map("poll_votes")
+}
+
+/// Message écrit à l'avance ; il devient un message ordinaire à l'heure choisie.
+model ScheduledMessage {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  senderId       String   @map("sender_id") @db.Uuid
+  body           String
+  sendAt         DateTime @map("send_at") @db.Timestamptz
+  /// Vrai : l'auteur n'avait plus accès à la conversation au moment de l'envoi.
+  failed         Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([tenantId, sendAt])
+  @@index([conversationId, senderId])
+  @@map("scheduled_messages")
 }
 
 model Reaction {

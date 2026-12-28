@@ -14,10 +14,11 @@ import { mailMissedLater } from "@/server/missed";
 import { recordingReady, resumeLater } from "@/server/recordings";
 import { expireLater } from "@/server/retention";
 import { remindLater } from "@/server/reminders";
+import { dispatchLater } from "@/server/scheduled";
 import { storageConfig } from "@/server/storage";
 
 export const GET = authed(async ({ s }): Promise<MeDto> => {
-  remindLater(s.tenantId); expireLater(s.tenantId); mailMissedLater(s.tenantId); resumeLater(s.tenantId); billingLater(s.tenantId);
+  dispatchLater(s.tenantId); remindLater(s.tenantId); expireLater(s.tenantId); mailMissedLater(s.tenantId); resumeLater(s.tenantId); billingLater(s.tenantId);
   const [operator, orgs, convs, org, pictures] = await Promise.all([
     isOperator(s.userId),
     withUser(s.userId, (tx) => tx.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })),

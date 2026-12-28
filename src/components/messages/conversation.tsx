@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Clock, CornerUpLeft, Hash, Info, Lock, LogOut, MessageCircle, Paperclip, Pencil, Phone, SendHorizontal, SmilePlus, Trash2, UserPlus, Users, Video, X } from "lucide-react";
+import { ArrowLeft, BarChart3, Check, Clock, CornerUpLeft, Hash, Info, Lock, LogOut, MessageCircle, Paperclip, Pencil, Phone, Pin, PinOff, Plus, SendHorizontal, SmilePlus, Trash2, UserPlus, Users, Video, X } from "lucide-react";
 import { Avatar, Empty, ErrorNote, GroupIcon, Modal } from "@/components/ui";
 import { useApp, useConversations, usePeople } from "@/components/shell/context";
 import { FILES_PER_MESSAGE } from "@/domain/files";
@@ -13,6 +13,9 @@ import { dayLabel, time } from "@/lib/format";
 import type { ConversationDto, FileDto, MeetingDto, MessageDto, Person } from "@/lib/types";
 import { FileList, MicButton, UploadList, VoiceRecorder, canRecord, useUploads } from "./attachments";
 import { NewConversation } from "./new-conversation";
+import { Pins } from "./pins";
+import { PollCard, PollDialog } from "./poll";
+import { ScheduleDialog, ScheduledBar, useScheduled } from "./scheduled";
 import { useMessages } from "./use-messages";
 import { EmojiButton } from "@/components/emoji";
 import { t } from "@/lib/i18n";
@@ -23,7 +26,7 @@ const Body = ({ body }: { body: string }) => <>{messageParts(body).map((p, i) =>
 export function Conversation({ id }: { id: string }) {
   const { me } = useApp(), { data: convs, mutate } = useConversations(), { data: people = [] } = usePeople(), router = useRouter();
   const conv = convs?.find((c) => c.id === id), msgs = useMessages(id);
-  const [reply, setReply] = useState<MessageDto | null>(null), [info, setInfo] = useState(false), [grouping, setGrouping] = useState(false), [error, setError] = useState("");
+  const [reply, setReply] = useState<MessageDto | null>(null), [info, setInfo] = useState(false), [grouping, setGrouping] = useState(false), [error, setError] = useState(""), [again, setAgain] = useState("");
   const scroller = useRef<HTMLDivElement>(null), stick = useRef(true), keep = useRef<number | null>(null);
   const last = msgs.messages.at(-1)?.seq ?? 0;
 
@@ -54,6 +57,7 @@ export function Conversation({ id }: { id: string }) {
         {other && other.id !== me.membershipId && people.length > 2 && <button className="icon-btn" onClick={() => setGrouping(true)} aria-label={t`Créer un groupe avec ${other.name}`} title={t("Créer un groupe")}><UserPlus className="h-5 w-5" /></button>}
         {conv && conv.kind !== "DM" && <button className="icon-btn" onClick={() => setInfo(!info)} aria-pressed={info} aria-label={conv.kind === "GROUP" ? t("Membres du groupe") : t("Membres du canal")}><Info className="h-5 w-5" /></button>}
       </header>
+      {conv && <Pins id={id} mark={msgs.messages.filter((m) => m.pinned).map((m) => m.id).join()} joined={conv.joined} act={act} />}
       <div ref={scroller} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6" aria-live="polite">
         {msgs.hasMore && <div className="pb-4 text-center"><button className="btn-soft py-1.5 text-xs" onClick={() => { keep.current = scroller.current!.scrollHeight - scroller.current!.scrollTop; stick.current = false; void act(msgs.older); }}>{t("Voir les messages précédents")}</button></div>}
         {msgs.ready && !msgs.messages.length && !msgs.drafts.length && <Empty icon={MessageCircle} title={t("Lancez la conversation")}>{t("Le premier message donne le ton.")}</Empty>}
@@ -66,9 +70,9 @@ export function Conversation({ id }: { id: string }) {
           <p className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">{d.error ? <><span className="text-red-700 dark:text-red-300">{d.error}</span><button className="font-semibold text-link" onClick={() => msgs.retry(d.clientId)}>{t("Réessayer")}</button><button className="font-semibold" onClick={() => msgs.discard(d.clientId)}>{t("Supprimer")}</button></> : <><Clock className="h-3 w-3" />{t("En attente d'envoi")}</>}</p></div>)}
       </div>
       <div className="shrink-0 border-t border-line p-3 md:px-6 md:py-4" style={{ paddingBottom: "max(.75rem, env(safe-area-inset-bottom))" }}>
-        <div className="space-y-2">{msgs.error && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msgs.error}</p>}<ErrorNote>{error}</ErrorNote>
+        <div className="space-y-2">{msgs.error && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msgs.error}</p>}<ErrorNote>{error}</ErrorNote>{conv?.joined && <ScheduledBar id={id} act={act} onEdit={setAgain} />}
           {conv && !conv.joined ? <button className="btn-primary w-full" onClick={() => act(() => api(`/conversations/${id}/members`, "POST", {}))}>{t("Rejoindre #")}{conv.name}</button>
-            : <Composer key={id} members={members.filter((m) => m.id !== me.membershipId)} mentions={!!conv && conv.kind !== "DM"} reply={reply} onCancelReply={() => setReply(null)} conversationId={id} filesEnabled={me.filesEnabled} onSend={(b, f) => { stick.current = true; msgs.send(b, reply?.id, f); setReply(null); }} />}</div>
+            : <Composer key={id} members={members.filter((m) => m.id !== me.membershipId)} mentions={!!conv && conv.kind !== "DM"} reply={reply} onCancelReply={() => setReply(null)} conversationId={id} again={again} onAgain={() => setAgain("")} onPosted={() => { stick.current = true; void act(async () => {}); }} filesEnabled={me.filesEnabled} onSend={(b, f) => { stick.current = true; msgs.send(b, reply?.id, f); setReply(null); }} />}</div>
       </div>
     </section>
     {grouping && other && <NewConversation start={[other.id]} onClose={() => setGrouping(false)} />}
@@ -85,10 +89,12 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
       <div className="w-10 shrink-0">{!grouped && <Avatar name={m.senderName} id={m.senderId} />}</div>
       <div className="min-w-0 flex-1">
         {!grouped && <p className="mb-1 text-sm"><b className="font-semibold">{m.senderName}</b><time className="ml-2 text-xs text-ink-muted" dateTime={m.createdAt}>{time(m.createdAt)}</time></p>}
+        {m.pinned && <p className="mb-1 flex items-center gap-1 text-xs text-ink-muted"><Pin className="h-3 w-3" />{t("Épinglé")}</p>}
         {m.replyTo && <p className="mb-1 truncate border-l-2 border-brand-400 pl-2 text-xs text-ink-muted"><b className="font-semibold">{m.replyTo.name}</b> {m.replyTo.excerpt}</p>}
         {m.deleted ? <p className="text-sm italic text-ink-muted">{t("Message supprimé")}</p>
           : m.call ? <div className="inline-flex items-center gap-3 rounded-2xl border border-line px-4 py-3">{m.call.audioOnly ? <Phone className="h-5 w-5 text-link" /> : <Video className="h-5 w-5 text-link" />}<span className="text-sm font-semibold">{t(m.body)}<span className="block text-xs font-normal text-ink-muted">{m.call.live ? t("En cours") : t("Terminé")}</span></span>{m.call.live && <a className="btn-primary px-3 py-2" href={`/r/${m.call.code}`}>{t("Rejoindre")}</a>}</div>
           : editing !== null ? <form className="flex max-w-[680px] gap-2" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void act(() => api(`/messages/${m.id}`, "PATCH", { body: editing })).then(() => setEditing(null)); }}><textarea className="field" rows={2} autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} aria-label={t("Modifier le message")} /><button className="icon-btn" aria-label={t("Enregistrer")}><Check className="h-5 w-5" /></button><button type="button" className="icon-btn" onClick={() => setEditing(null)} aria-label={t("Annuler")}><X className="h-5 w-5" /></button></form>
+          : m.poll ? <PollCard m={m} canVote={joined} canClose={own || canModerate} names={names} act={act} />
           : m.body && <p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] leading-relaxed"><Body body={m.body} />{m.edited && <span className="ml-1 text-xs text-ink-muted">{t("(modifié)")}</span>}</p>}
         <FileList files={m.files} />
         {m.reactions.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{m.reactions.map((r) => <button key={r.emoji} title={names(r.by)} aria-label={`${r.emoji} ${r.by.length} : ${names(r.by)}`} aria-pressed={r.by.includes(me)} onClick={(e) => { e.stopPropagation(); void act(() => api(`/messages/${m.id}/reactions`, "POST", { emoji: r.emoji })); }} className={cn("rounded-full border px-2 py-0.5 text-xs", r.by.includes(me) ? "border-brand-400 bg-tint" : "border-line")}>{r.emoji} {r.by.length}</button>)}</div>}
@@ -97,7 +103,8 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
         <div onClick={(e) => e.stopPropagation()} className={cn("absolute -top-3 right-0 z-10 flex rounded-lg border border-line bg-surface p-0.5 shadow-sm transition", open || picker ? "opacity-100" : "pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100")}>
           {picker ? EMOJI.map((e) => <button key={e} className={tool} aria-label={t`Réagir ${e}`} onClick={() => { setPicker(false); setOpen(false); void act(() => api(`/messages/${m.id}/reactions`, "POST", { emoji: e })); }}>{e}</button>) : <>
             <button className={tool} aria-label={t("Réagir")} onClick={() => setPicker(true)}><SmilePlus className="h-4 w-4" /></button><button className={tool} aria-label={t("Répondre")} onClick={() => { onReply(); setOpen(false); }}><CornerUpLeft className="h-4 w-4" /></button>
-            {own && !m.call && m.body && <button className={tool} aria-label={t("Modifier")} onClick={() => setEditing(m.body)}><Pencil className="h-4 w-4" /></button>}{(own || canModerate) && !m.call && <button className={tool} aria-label={t("Supprimer")} onClick={() => setConfirm(true)}><Trash2 className="h-4 w-4" /></button>}</>}
+            <button className={tool} aria-label={m.pinned ? t("Détacher") : t("Épingler")} title={m.pinned ? t("Détacher") : t("Épingler")} onClick={() => { setOpen(false); void act(() => api(`/messages/${m.id}/pin`, "POST", { pinned: !m.pinned })); }}>{m.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</button>
+            {own && m.kind === "TEXT" && m.body && <button className={tool} aria-label={t("Modifier")} onClick={() => setEditing(m.body)}><Pencil className="h-4 w-4" /></button>}{(own || canModerate) && !m.call && <button className={tool} aria-label={t("Supprimer")} onClick={() => setConfirm(true)}><Trash2 className="h-4 w-4" /></button>}</>}
         </div>
       )}
       {confirm && <div onClick={(e) => e.stopPropagation()}><Modal title={t("Supprimer ce message ?")} onClose={() => setConfirm(false)}><p className="mb-4 text-sm text-ink-muted">{t("Il disparaîtra pour tout le monde.")}</p><div className="flex justify-end gap-2"><button className="btn-soft" onClick={() => setConfirm(false)}>{t("Annuler")}</button><button className="btn-danger" onClick={() => { setConfirm(false); void act(() => api(`/messages/${m.id}`, "DELETE")); }}>{t("Supprimer")}</button></div></Modal></div>}
@@ -105,30 +112,38 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
   );
 }
 
-function Composer({ conversationId, filesEnabled, members, mentions, reply, onCancelReply, onSend }: { conversationId: string; filesEnabled: boolean; members: Person[]; mentions: boolean; reply: MessageDto | null; onCancelReply: () => void; onSend: (b: string, files: FileDto[]) => void }) {
+function Composer({ conversationId, again, onAgain, onPosted, filesEnabled, members, mentions, reply, onCancelReply, onSend }: { conversationId: string; /** Message programmé repris pour être modifié. */ again: string; onAgain: () => void; onPosted: () => void; filesEnabled: boolean; members: Person[]; mentions: boolean; reply: MessageDto | null; onCancelReply: () => void; onSend: (b: string, files: FileDto[]) => void }) {
   const uploads = useUploads(conversationId), picker = useRef<HTMLInputElement>(null), [over, setOver] = useState(false), ready = uploads.list.some((u) => u.file), [voice, setVoice] = useState<"" | "recording" | "sending">(""), [mic, setMic] = useState(false);
   useEffect(() => setMic(canRecord()), []);
   // Le vocal part seul dès que son envoi est terminé ; en cas d'échec, « réessayer » le relance.
   useEffect(() => { if (voice === "sending" && ready && !uploads.busy) { onSend("", uploads.take()); setVoice(""); } else if (voice === "sending" && !uploads.list.length) setVoice(""); });
-  const [v, setV] = useState(""), [at, setAt] = useState<string | null>(null), box = useRef<HTMLTextAreaElement>(null), picked = useRef(new Map<string, string>());
+  const [v, setV] = useState(""), [at, setAt] = useState<string | null>(null), box = useRef<HTMLTextAreaElement>(null), picked = useRef(new Map<string, string>()), [menu, setMenu] = useState(false), [dialog, setDialog] = useState<"poll" | "later" | null>(null), planned = useScheduled(conversationId);
+  useEffect(() => { if (again) { setV(again); onAgain(); box.current?.focus(); } }, [again, onAgain]);
+  useEffect(() => { if (!menu) return; const off = (e: Event) => { if (!(e instanceof KeyboardEvent) || e.key === "Escape") setMenu(false); }; document.addEventListener("click", off); document.addEventListener("keydown", off); return () => { document.removeEventListener("click", off); document.removeEventListener("keydown", off); }; }, [menu]);
   useEffect(() => { if (reply) box.current?.focus(); }, [reply]);
   useLayoutEffect(() => { const b = box.current; if (b) { b.style.height = "auto"; b.style.height = `${Math.min(b.scrollHeight, 160)}px`; } }, [v]);
   const options = at === null ? [] : members.filter((m) => m.name.toLowerCase().includes(at.toLowerCase())).slice(0, 5);
   const change = (s: string, pos: number) => { setV(s); setAt(mentions ? /(?:^|\s)@([\p{L}' -]{0,30})$/u.exec(s.slice(0, pos))?.[1] ?? null : null); };
   const pick = (p: Person) => { const b = box.current!, pos = b.selectionStart, head = v.slice(0, pos).replace(/@[^@]*$/, `@${p.name} `); picked.current.set(p.name, p.id); setV(head + v.slice(pos)); setAt(null); b.focus(); };
-  const send = () => {
-    let body = v.trim(); if (uploads.busy || (!body && !ready)) return;
-    // Noms les plus longs d'abord : « Awa Koné » avant « Awa ».
-    for (const [name, id] of [...picked.current].sort((a, b) => b[0].length - a[0].length)) body = body.replaceAll(`@${name}`, `@[${name}](${id})`);
-    onSend(body, uploads.take()); setV(""); setAt(null); picked.current.clear();
-  };
+  // Noms les plus longs d'abord : « Awa Koné » avant « Awa ».
+  const text = () => [...picked.current].sort((a, b) => b[0].length - a[0].length).reduce((s, [name, id]) => s.replaceAll(`@${name}`, `@[${name}](${id})`), v.trim());
+  const clear = () => { setV(""); setAt(null); picked.current.clear(); };
+  const send = () => { const body = text(); if (uploads.busy || (!body && !ready)) return; onSend(body, uploads.take()); clear(); };
+  const item = "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-surface-muted disabled:opacity-40";
   return (
     <div className={cn("relative rounded-lg", over && "ring-2 ring-brand-500")} onDragOver={(e) => { if (filesEnabled && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)} onDrop={(e) => { setOver(false); if (filesEnabled && e.dataTransfer.files.length) { e.preventDefault(); uploads.add(e.dataTransfer.files); } }}>
       {options.length > 0 && <ul className="absolute bottom-full left-0 z-20 mb-2 w-64 rounded-xl border border-line bg-surface p-1 shadow-xl">{options.map((p) => <li key={p.id}><button type="button" className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-surface-muted" onClick={() => pick(p)}><Avatar name={p.name} id={p.id} size={26} />{p.name}</button></li>)}</ul>}
       {reply && <div className="mb-2 flex items-center gap-2 rounded-lg bg-surface-muted px-3 py-1.5 text-xs"><CornerUpLeft className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 truncate">{t("Réponse à")}{" "}<b>{reply.senderName}</b> : {plainText(reply.body) || reply.files[0]?.name}</span><button onClick={onCancelReply} aria-label={t("Annuler la réponse")}><X className="h-4 w-4" /></button></div>}
       <UploadList uploads={uploads} />
+      {dialog === "poll" && <PollDialog conversationId={conversationId} onClose={() => setDialog(null)} onDone={onPosted} />}{dialog === "later" && <ScheduleDialog conversationId={conversationId} text={text()} onClose={() => setDialog(null)} onDone={() => { clear(); void planned.mutate(); }} />}
       {voice === "recording" ? <VoiceRecorder onCancel={() => setVoice("")} onDone={(f) => { uploads.add([f]); setVoice("sending"); }} /> : <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        {filesEnabled && <><input ref={picker} type="file" multiple hidden aria-label={t("Fichiers à joindre")} onChange={(e) => { uploads.add(e.target.files ?? []); e.target.value = ""; }} /><button type="button" className="icon-btn h-[46px] w-11 shrink-0" onClick={() => picker.current?.click()} disabled={uploads.list.length >= FILES_PER_MESSAGE} aria-label={t("Joindre un fichier")} title={t("Joindre un fichier")}><Paperclip className="h-5 w-5" /></button></>}
+        {filesEnabled && <><input ref={picker} type="file" multiple hidden aria-label={t("Fichiers à joindre")} onChange={(e) => { uploads.add(e.target.files ?? []); e.target.value = ""; }} /></>}
+        <div className="relative shrink-0"><button type="button" className="icon-btn h-[46px] w-11" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label={t("Ajouter au message")} title={t("Ajouter au message")}><Plus className="h-6 w-6" /></button>
+          {menu && <div className="absolute bottom-full left-0 z-20 mb-2 w-60 rounded-xl border border-line bg-surface p-1 shadow-xl">
+            {filesEnabled && <button type="button" className={item} onClick={() => picker.current?.click()} disabled={uploads.list.length >= FILES_PER_MESSAGE}><Paperclip className="h-5 w-5 text-link" />{t("Joindre un fichier")}</button>}
+            <button type="button" className={item} onClick={() => setDialog("poll")}><BarChart3 className="h-5 w-5 text-link" />{t("Créer un sondage")}</button>
+            <button type="button" className={item} onClick={() => setDialog("later")}><Clock className="h-5 w-5 text-link" />{t("Programmer l'envoi")}</button>
+          </div>}</div>
         <div className="relative min-w-0 flex-1"><textarea ref={box} rows={1} value={v} maxLength={8000} onChange={(e) => change(e.target.value, e.target.selectionStart)} placeholder={t("Écrire un message…")} aria-label={t("Écrire un message")} className="field block max-h-40 resize-none py-3 pr-11" onPaste={(e) => { if (filesEnabled && e.clipboardData.files.length) { e.preventDefault(); uploads.add(e.clipboardData.files); } }}
           onKeyDown={(e) => { if (e.key === "Escape") setAt(null); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (options[0] && at) pick(options[0]); else send(); } }} /><EmojiButton box={box} value={v} max={8000} onChange={setV} /></div>
         {filesEnabled && mic && !v.trim() && !uploads.list.length ? <MicButton onClick={() => setVoice("recording")} /> : <button className="btn-primary h-[46px] w-14 shrink-0 p-0" disabled={uploads.busy || (!v.trim() && !ready)} aria-label={t("Envoyer")}><SendHorizontal className="h-5 w-5" /></button>}

@@ -7,9 +7,10 @@ import { listConversations, openDm } from "@/server/chat";
 import { withTenant } from "@/server/db";
 import { createGroup } from "@/server/groups";
 import { ApiError, authed, forbidden } from "@/server/http";
+import { dispatchLater } from "@/server/scheduled";
 import { addChannel, teamMembers } from "@/server/teams";
 
-export const GET = authed(({ s }) => withTenant(s.tenantId, (tx) => listConversations(tx, s)));
+export const GET = authed(({ s }) => { dispatchLater(s.tenantId); return withTenant(s.tenantId, (tx) => listConversations(tx, s)); });
 const Body = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("DM"), memberId: z.uuid() }),
   z.object({ kind: z.literal("GROUP"), name: z.string().trim().max(80).optional(), memberIds: z.array(z.uuid()).max(200) }),

@@ -10,7 +10,7 @@ import { ActionRow } from "@/components/daily";
 import { REPEAT_MAX } from "@/domain/calendar";
 import { api, get, message } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { dayLabel, range, time } from "@/lib/format";
+import { dayLabel, localInput, range, time } from "@/lib/format";
 import { peerId, type ActionDto, type MeetingDto, type RoomMessage } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
@@ -58,7 +58,6 @@ function ChatLog({ m, onClose }: { m: MeetingDto; onClose: () => void }) {
   return <Modal title={t`Discussion · ${m.title}`} onClose={onClose}><ul className="space-y-3 text-sm">{data?.map((c) => <li key={c.id}><p className="text-xs text-ink-muted"><b className="text-ink">{c.own ? t("Vous") : c.name}</b> · {time(c.at)}</p><p className="whitespace-pre-wrap break-words">{c.text}</p></li>)}</ul><ErrorNote>{error && message(error)}</ErrorNote></Modal>;
 }
 
-const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 const Duration = ({ value }: { value: number }) => <Field label={t("Durée")}><select name="duration" className="field" defaultValue={value}>{[...new Set([...DURATIONS, value])].sort((a, b) => a - b).map((d) => <option key={d} value={d}>{d < 60 ? t`${d} min` : `${Math.floor(d / 60)} h${d % 60 ? ` ${d % 60}` : ""}`}</option>)}</select></Field>;
 function EditDialog({ m, onClose, onDone }: { m: MeetingDto; onClose: () => void; onDone: () => void }) {

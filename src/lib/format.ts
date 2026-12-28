@@ -9,3 +9,5 @@ export function dayLabel(iso: string, now = new Date()): string {
 }
 export const time = (iso: string | Date) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 export const range = (iso: string, min: number) => `${dayLabel(iso)} · ${time(iso)} – ${time(new Date(new Date(iso).getTime() + min * 60_000))}`;
+/** Valeur d'un champ date et heure, dans le fuseau de l'appareil. */
+export const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
