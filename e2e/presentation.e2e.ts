@@ -28,3 +28,6 @@ test("téléphone, thème sombre et anglais", async () => {
   const p = await open({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true }); await p.addInitScript(() => localStorage.setItem("jigi-theme", "dark")); await p.goto(`${BASE}/presentation`); await whole(p, "presentation-mobile");
   await p.getByRole("button", { name: "English" }).click(); await p.getByRole("heading", { name: "Clear pricing, in FCFA" }).waitFor(); await p.getByText("30,000").waitFor(); assert.equal(/[éèêà]/.test((await p.locator("main").innerText()).replace(/Kudi/g, "")), false, "reste du français"); await p.getByRole("link", { name: "Sign in" }).waitFor(); assert.deepEqual(errors, []);
 });
+test("application Android : lien public vers un fichier privé, sans impasse s'il manque", async () => {
+  const r = await fetch(`${BASE}/telecharger/android`, { redirect: "manual", headers: { "x-real-ip": `10.8.${Date.now() % 250}.1` } }); assert.equal(r.status, 302); const to = r.headers.get("location")!; assert.ok(to.endsWith("/presentation") || /application\/jigi-[\d.]+\.apk\?.*X-Amz-Signature=/.test(to), to);
+});

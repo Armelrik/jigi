@@ -1121,4 +1121,6 @@ export const EN: Record<string, string> = {
   "Date": "Date",
   "Heure": "Time",
   "Partager": "Share",
+  "Télécharger l'application Android": "Download the Android app",
+  "Application Android : version d'essai, {0} Mo. Votre téléphone vous demandera d'autoriser l'installation. Sur iPhone, utilisez Jigi dans le navigateur.": "Android app: trial version, {0} MB. Your phone will ask you to allow the installation. On iPhone, use Jigi in the browser.",
 };

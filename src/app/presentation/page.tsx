@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
-import { CalendarDays, Check, ClipboardCheck, FileAudio, Globe, Lock, MessageCircle, MonitorUp, Smartphone, Wifi } from "lucide-react";
+import { CalendarDays, Check, ClipboardCheck, Download, FileAudio, Globe, Lock, MessageCircle, MonitorUp, Smartphone, Wifi } from "lucide-react";
 import { LangSwitch } from "@/components/auth/lang";
 import { Logo } from "@/components/logo";
+import { ANDROID } from "@/domain/app";
 import { PLANS, PRICES } from "@/domain/plans";
 import { fileSize } from "@/domain/files";
 import { appUrl, kudiConfig } from "@/server/env";
@@ -44,7 +45,8 @@ export default async function Presentation() {
         <section className="bg-navy-900 text-white"><div className={`${wrap} pt-12 md:pt-20`}>
           <h1 className="max-w-4xl font-display text-4xl font-bold leading-[1.1] md:text-6xl">{t("Vos messages et vos réunions, même quand le réseau est faible")}</h1>
           <p className="mt-5 max-w-2xl text-lg text-slate-300">{t("Jigi réunit les échanges, les appels vidéo et le suivi de votre équipe au même endroit, sur ordinateur et sur téléphone.")}</p>
-          <div className="mt-8 flex flex-wrap gap-3"><Link href="/inscription" className="btn-primary px-6 py-3.5 text-base">{t("Créer un espace gratuit")}</Link><a href="#tarifs" className="btn border border-white/25 px-6 py-3.5 text-base hover:bg-white/10">{t("Voir les tarifs")}</a></div>
+          <div className="mt-8 flex flex-wrap gap-3"><Link href="/inscription" className="btn-primary px-6 py-3.5 text-base">{t("Créer un espace gratuit")}</Link><a href="#tarifs" className="btn border border-white/25 px-6 py-3.5 text-base hover:bg-white/10">{t("Voir les tarifs")}</a><a href="/telecharger/android" className="btn border border-white/25 px-6 py-3.5 text-base hover:bg-white/10"><Download className="h-5 w-5" aria-hidden />{t("Télécharger l'application Android")}</a></div>
+          <p className="mt-4 max-w-2xl text-sm text-slate-400">{t`Application Android : version d'essai, ${ANDROID.megabytes} Mo. Votre téléphone vous demandera d'autoriser l'installation. Sur iPhone, utilisez Jigi dans le navigateur.`}</p>
         </div>
         <div className="relative mt-12 md:mt-16"><div className="absolute inset-x-0 bottom-0 h-1/2 bg-canvas" aria-hidden /><div className={`${wrap} relative`}><div className="md:pr-32"><Shot src={messages} alt={t("Messagerie Jigi : canaux, discussions et échanges d'une équipe")} first /></div><Image src={phone} alt={t("La même conversation sur téléphone, en mode sombre")} sizes="(min-width: 768px) 240px, 40vw" className="absolute -bottom-8 right-5 h-auto w-[34%] max-w-60 rounded-[1.6rem] border-4 border-navy-950 shadow-2xl md:right-8" /></div></div></section>
 
