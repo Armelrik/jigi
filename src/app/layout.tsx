@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/montserrat";
 import "@fontsource-variable/montserrat/wght-italic.css";
+import { AudienceBeacon } from "@/components/audience-beacon";
 import { LangProvider } from "@/lib/i18n";
 import { EN } from "@/lib/i18n/en";
 import { pageLang } from "@/server/i18n";
@@ -17,5 +18,5 @@ const theme = `try{if(localStorage.getItem('jigi-theme')==='dark')document.docum
 const version = createHash("sha256").update(JSON.stringify(EN)).digest("hex").slice(0, 10);
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const lang = await pageLang();
-  return <html lang={lang} suppressHydrationWarning><head>{lang === "en" && <script src={`/langue/en?${version}`} />}<script dangerouslySetInnerHTML={{ __html: theme }} /></head><body className="font-sans antialiased"><LangProvider lang={lang}>{children}</LangProvider></body></html>;
+  return <html lang={lang} suppressHydrationWarning><head>{lang === "en" && <script src={`/langue/en?${version}`} />}<script dangerouslySetInnerHTML={{ __html: theme }} /></head><body className="font-sans antialiased"><LangProvider lang={lang}>{children}</LangProvider><AudienceBeacon lang={lang} /></body></html>;
 }

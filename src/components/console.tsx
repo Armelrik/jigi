@@ -1,7 +1,9 @@
 "use client";
 import { useState } from "react";
 import useSWR from "swr";
-import { Building2, FileText, Inbox, Search } from "lucide-react";
+import { BarChart3, Building2, FileText, Inbox, Search } from "lucide-react";
+import { PAGE_LABEL } from "@/domain/audience";
+import type { Audience } from "@/server/audience";
 import { Empty, ErrorNote, Field, Modal } from "@/components/ui";
 import { PERIODS, addDays, amounts, monthlyPrice } from "@/domain/billing";
 import { PRICES } from "@/domain/plans";
@@ -23,13 +25,13 @@ const InvoiceTag = ({ i }: { i: InvoiceDto }) => <Tag tone={i.state === "PAID" ?
 type Run = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
 export function ConsoleScreen() {
-  const { data, error, mutate } = useSWR<Overview>("/platform", get), [tab, setTab] = useState<"spaces" | "requests" | "invoices" | "settings">("spaces"), [open, setOpen] = useState<string | null>(null), [q, setQ] = useState(""), [note, setNote] = useState({ bad: false, text: "" });
+  const { data, error, mutate } = useSWR<Overview>("/platform", get), [tab, setTab] = useState<"spaces" | "requests" | "invoices" | "audience" | "settings">("spaces"), [open, setOpen] = useState<string | null>(null), [q, setQ] = useState(""), [note, setNote] = useState({ bad: false, text: "" });
   const run: Run = async (fn, done = "Enregistré.") => { setNote({ bad: false, text: "" }); try { await fn(); await mutate(); setNote({ bad: false, text: done }); return true; } catch (e) { setNote({ bad: true, text: message(e) }); return false; } };
   if (error) return <div className="p-8"><ErrorNote>{message(error)}</ErrorNote></div>;
   if (!data) return <p className="p-8 text-ink-muted" role="status">Chargement…</p>;
   const paying = data.spaces.filter((s) => s.mode === "COMPANY"), due = data.invoices.filter((i) => i.state === "DUE"), fresh = data.requests.filter((r) => r.state === "NEW").length, space = data.spaces.find((s) => s.id === open);
   const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(), spaces = data.spaces.filter((s) => norm(`${s.name} ${s.owner?.name} ${s.owner?.email}`).includes(norm(q.trim())));
-  const tabs = [["spaces", `Espaces (${data.spaces.length})`], ["requests", `Demandes${fresh ? ` (${fresh})` : ""}`], ["invoices", "Factures"], ["settings", "Réglages"]] as const;
+  const tabs = [["spaces", `Espaces (${data.spaces.length})`], ["requests", `Demandes${fresh ? ` (${fresh})` : ""}`], ["invoices", "Factures"], ["audience", "Audience"], ["settings", "Réglages"]] as const;
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
       <h1 className="font-display text-2xl font-bold">Console</h1>
@@ -41,6 +43,7 @@ export function ConsoleScreen() {
         {!spaces.length ? <Empty icon={Building2} title="Aucun espace">{q ? "Aucun espace ne correspond à cette recherche." : "Les espaces apparaissent ici dès leur création."}</Empty> : <ul className="card divide-y divide-line">{spaces.map((s) => <li key={s.id}><button onClick={() => { setOpen(s.id); setNote({ bad: false, text: "" }); }} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3.5 text-left hover:bg-surface-muted"><span className="min-w-0 flex-1 basis-56"><b className="block truncate">{s.name}</b><span className="block truncate text-sm text-ink-muted">{s.owner ? `${s.owner.name} · ${s.owner.email}` : "Sans propriétaire"}</span></span><span className="text-sm tabular-nums text-ink-muted">{s.members}{s.limit !== null && ` / ${s.limit}`} membres</span>{due.some((i) => i.spaceId === s.id && i.late) && <Tag tone="bad">En retard</Tag>}<Tag tone={s.mode === "COMPANY" ? "good" : s.mode === "FREE" ? "muted" : "info"}>{MODE[s.mode]}</Tag></button></li>)}</ul>}</>}
       {tab === "requests" && (!data.requests.length ? <Empty icon={Inbox} title="Aucune demande">Les demandes envoyées depuis la page de présentation arrivent ici.</Empty> : <ul className="space-y-3">{data.requests.map((r) => <RequestCard key={r.id} r={r} run={run} space={data.spaces.find((s) => s.id === r.spaceId)} onOpen={setOpen} />)}</ul>)}
       {tab === "invoices" && (!data.invoices.length ? <Empty icon={FileText} title="Aucune facture">Ouvrez un espace en offre Entreprise pour créer la première.</Empty> : <Invoices list={data.invoices} run={run} today={data.today} />)}
+      {tab === "audience" && <AudienceTab />}
       {tab === "settings" && <Settings data={data} run={run} />}
       {space && <SpaceModal key={space.id} s={space} data={data} run={run} note={note} onClose={() => { setOpen(null); setNote({ bad: false, text: "" }); }} />}
     </div>
@@ -83,4 +86,31 @@ function Settings({ data, run }: { data: Overview; run: Run }) {
   return <form className="card max-w-2xl space-y-4 p-5 md:p-6" onSubmit={(e) => { e.preventDefault(); void run(() => api("/platform/settings", "PUT", Object.fromEntries(new FormData(e.currentTarget)))); }}><h2 className="font-display text-lg font-bold">Facturation</h2><p className="text-sm text-ink-muted">Ces informations figurent sur les prochaines factures. Celles déjà créées ne changent pas.</p>
     <Field label="Émetteur"><input className="field" name="name" defaultValue={s?.name} maxLength={160} required /></Field><Field label="Adresse et identifiants" hint="Forme juridique, adresse, numéros d'immatriculation et fiscal."><textarea className="field" name="details" rows={4} defaultValue={s?.details} maxLength={1000} required /></Field><Field label="Comment payer" hint="Numéros Mobile Money, compte bancaire. Repris dans les e-mails."><textarea className="field" name="payment" rows={4} defaultValue={s?.payment} maxLength={1000} required /></Field>
     <div className="grid gap-4 sm:grid-cols-[8rem_1fr]"><Field label="Taxe (%)"><input className="field" name="taxRate" type="number" min={0} max={100} step="0.01" defaultValue={s?.taxRate} required /></Field><Field label="Mention sur la taxe" hint="À valider avec votre comptable."><input className="field" name="taxNote" defaultValue={s?.taxNote} maxLength={400} /></Field></div><button className="btn-primary">Enregistrer les réglages</button></form>;
+}
+
+const DEVICE: Record<string, string> = { mobile: "Mobile", tablette: "Tablette", ordinateur: "Ordinateur" };
+const regions = new Intl.DisplayNames(["fr"], { type: "region" });
+const country = (c: string) => { if (c === "--") return "Inconnu"; try { return regions.of(c) ?? c; } catch { return c; } };
+const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %` : "—");
+
+/** Fréquentation des pages publiques : compteurs agrégés, sans cookie ni donnée personnelle. */
+function AudienceTab() {
+  const [days, setDays] = useState(30), { data, error } = useSWR<Audience>(`/platform/audience?jours=${days}`, get);
+  if (error) return <ErrorNote>{message(error)}</ErrorNote>;
+  if (!data) return <p className="text-ink-muted" role="status">Chargement…</p>;
+  const { total } = data, max = Math.max(1, ...data.series.map((d) => d.views));
+  const List = ({ title, rows, label }: { title: string; rows: Audience["pages"]; label: (s: string) => string }) => <div className="card p-4"><h3 className="mb-2 font-display font-bold">{title}</h3>{!rows.length ? <p className="text-sm text-ink-muted">Aucune donnée.</p> : <table className="w-full text-sm"><thead><tr className="text-left text-ink-muted"><th className="py-1 font-normal"></th><th className="py-1 text-right font-normal">Visites</th><th className="py-1 text-right font-normal">Vues</th></tr></thead><tbody>{rows.map((r) => <tr key={r.label} className="border-t border-line"><td className="py-1.5">{label(r.label)}</td><td className="py-1.5 text-right tabular-nums">{r.visits.toLocaleString("fr-FR")}</td><td className="py-1.5 text-right tabular-nums text-ink-muted">{r.views.toLocaleString("fr-FR")}</td></tr>)}</tbody></table>}</div>;
+  return <div className="space-y-5" data-testid="audience">
+    <div className="flex flex-wrap items-center gap-2">{[7, 30, 90].map((n) => <button key={n} className={cn("rounded-full px-3 py-1 text-sm font-semibold", n === days ? "bg-brand-500 text-white" : "bg-surface-muted text-ink-muted hover:text-ink")} onClick={() => setDays(n)}>{n} jours</button>)}<span className="text-sm text-ink-muted">Présentation, demande d&apos;offre, inscription et téléchargement Android. Sans cookie ; robots exclus.</span></div>
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-line py-5 md:grid-cols-4">{[["Visites", total.visits.toLocaleString("fr-FR")], ["Pages vues", total.views.toLocaleString("fr-FR")], ["Demandes d'offre", data.requests.toLocaleString("fr-FR")], ["Demandes / visites", pct(data.requests, total.visits)]].map(([k, v]) => <div key={k}><dt className="text-sm text-ink-muted">{k}</dt><dd className="mt-1 font-display text-xl font-bold tabular-nums">{v}</dd></div>)}</dl>
+    <div className="card p-4"><div className="mb-2 flex items-center gap-2"><BarChart3 className="h-4 w-4 text-link" /><h3 className="font-display font-bold">Par jour</h3><span className="text-xs text-ink-muted">vues (clair) et visites (foncé), heure UTC</span></div>
+      <div className="flex h-36 items-end gap-[2px]">{data.series.map((d) => <div key={d.day} className="relative flex h-full flex-1 items-end" title={`${date(d.day)} : ${d.visits} visite(s), ${d.views} vue(s)`}><div className="w-full rounded-t bg-brand-500/25" style={{ height: `${(d.views / max) * 100}%` }} /><div className="absolute bottom-0 w-full rounded-t bg-brand-500" style={{ height: `${(d.visits / max) * 100}%` }} /></div>)}</div>
+      <div className="mt-1 flex justify-between text-xs text-ink-muted"><span>{date(data.series[0]!.day)}</span><span>{date(data.series.at(-1)!.day)}</span></div></div>
+    <div className="grid gap-4 md:grid-cols-2">
+      <List title="Pages" rows={data.pages} label={(p) => PAGE_LABEL[p] ?? p} />
+      <List title="Provenance" rows={data.sources} label={(s) => s.replace(/^campagne:/, "Campagne : ")} />
+      <List title="Pays" rows={data.countries} label={country} />
+      <List title="Appareils" rows={data.devices} label={(d) => DEVICE[d] ?? d} />
+    </div>
+  </div>;
 }

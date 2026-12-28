@@ -849,3 +849,19 @@ model Invoice {
   @@index([spaceId, periodStart])
   @@map("invoices")
 }
+
+/// Audience des pages publiques, agrégée par jour : aucune donnée personnelle. Écrite par jigi.count_view, lue par la console.
+model SiteAudienceDaily {
+  day     DateTime @db.Date
+  path    String
+  source  String
+  country String
+  device  String
+  lang    String
+  views   Int      @default(0)
+  visits  Int      @default(0)
+
+  @@id([day, path, source, country, device, lang])
+  @@index([day])
+  @@map("site_audience_daily")
+}
