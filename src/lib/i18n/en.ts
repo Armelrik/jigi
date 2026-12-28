@@ -1113,4 +1113,12 @@ export const EN: Record<string, string> = {
   "La date du paiement est dans le futur.": "The payment date is in the future.",
   "Cette facture a déjà changé. Rechargez la page.": "This invoice has already changed. Reload the page.",
   "Total": "Total",
+  "Partager le lien": "Share link",
+  "Mois précédent": "Previous month",
+  "Mois suivant": "Next month",
+  "Indiquez le sujet de la réunion.": "Enter the meeting subject.",
+  "Choisissez une heure à venir.": "Choose a time in the future.",
+  "Date": "Date",
+  "Heure": "Time",
+  "Partager": "Share",
 };
