@@ -32,6 +32,8 @@ export interface MeetingDto {
   series: boolean;
   /** Nombre d'enregistrements ; leur page est /reunions/{id}. */
   recordings: number;
+  /** Nombre de messages écrits pendant la réunion. */
+  messages: number;
   teamId: string | null;
   id: string; title: string; description: string | null; kind: "INSTANT" | "SCHEDULED" | "CALL"; state: "SCHEDULED" | "LIVE" | "ENDED" | "CANCELED";
   code: string; url: string; startAt: string; endedAt: string | null; durationMin: number; lobby: boolean; isHost: boolean; hostName: string;
@@ -46,11 +48,14 @@ export interface RoomInfo {
   title: string; org: string; hostName: string; state: MeetingDto["state"]; startAt: string; kind: MeetingDto["kind"]; audioOnly: boolean;
   me: { memberName: string | null; attendee: "WAITING" | "ADMITTED" | "DENIED" | "REMOVED" | null; isHost: boolean };
   meetingId: string | null; locked: boolean; lobby: boolean; endsAt: string | null; waiting: { id: string; name: string; guest: boolean }[]; mediaReady: boolean;
+  /** Droits laissés aux participants par l'hôte, et personnes à qui il a donné la parole. */
+  micsOpen: boolean; shareOpen: boolean; speakers: string[];
   /** `on` faux : annoncé, la capture va commencer. */
   recording: { on: boolean; video: boolean } | null; canRecord: boolean; canTranscribe: boolean;
   /** Photos des collègues présents, par participant ; jamais transmises aux invités externes. */
   photos: Record<string, string>;
 }
+export interface RoomMessage { id: string; name: string; text: string; at: string; own: boolean }
 export type JoinResult = { state: "waiting" } | { state: "admitted"; url: string; token: string; attendeeId: string };
 export interface MeDto {
   user: { id: string; name: string; email: string; emailVerified: boolean; locale: string; photo: string | null }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";

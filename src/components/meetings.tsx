@@ -11,7 +11,7 @@ import { REPEAT_MAX } from "@/domain/calendar";
 import { api, get, message } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dayLabel, range, time } from "@/lib/format";
-import { peerId, type ActionDto, type MeetingDto } from "@/lib/types";
+import { peerId, type ActionDto, type MeetingDto, type RoomMessage } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 export function useInstant() {
@@ -24,7 +24,7 @@ export function JoinDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function MeetingCard({ m, onChange, full }: { m: MeetingDto; onChange: () => void; full?: boolean }) {
-  const [copied, setCopied] = useState(false), [cancel, setCancel] = useState(false), [edit, setEdit] = useState(false), [error, setError] = useState("");
+  const [copied, setCopied] = useState(false), [cancel, setCancel] = useState(false), [edit, setEdit] = useState(false), [talk, setTalk] = useState(false), [error, setError] = useState("");
   const live = m.state === "LIVE", past = m.state === "ENDED" || m.state === "CANCELED";
   const act = async (fn: () => Promise<unknown>) => { setError(""); try { await fn(); onChange(); } catch (e) { setError(message(e)); } };
   return (
@@ -35,6 +35,8 @@ export function MeetingCard({ m, onChange, full }: { m: MeetingDto; onChange: ()
         {!past && <a className={live || !full ? "btn-primary px-3 py-2" : "btn-soft px-3 py-2"} href={`/r/${m.code}`}>{m.isHost && !live ? t("Démarrer") : t("Rejoindre")}</a>}
       </div>
       {full && m.recordings > 0 && <Link className="btn-soft mt-3 px-2.5 py-1.5 text-xs" href={`/reunions/${m.id}`}><FileText className="h-3.5 w-3.5" />{t("Enregistrement et compte rendu")}</Link>}
+      {full && past && m.messages > 0 && <button className="btn-soft mt-3 mr-2 px-2.5 py-1.5 text-xs" onClick={() => setTalk(true)}><MessageCircle className="h-3.5 w-3.5" />{t("Discussion")} ({m.messages})</button>}
+      {talk && <ChatLog m={m} onClose={() => setTalk(false)} />}
       {full && !past && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
         {m.myResponse && <div className="flex gap-1" role="group" aria-label={t("Votre réponse")}>{([["ACCEPTED", t("Je viens")], ["TENTATIVE", t("Peut-être")], ["DECLINED", t("Non")]] as const).map(([v, l]) => <button key={v} aria-pressed={m.myResponse === v} onClick={() => act(() => api(`/meetings/${m.id}/rsvp`, "POST", { response: v }))} className={cn("rounded-lg border px-2.5 py-1.5 text-xs font-medium", m.myResponse === v ? "border-brand-400 bg-tint text-link" : "border-line hover:bg-surface-muted")}>{l}</button>)}</div>}
         <button className="btn-soft px-2.5 py-1.5 text-xs" onClick={() => act(async () => { await navigator.clipboard.writeText(m.url); setCopied(true); setTimeout(() => setCopied(false), 2000); })}>{copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}{copied ? t("Copié") : t("Copier le lien")}</button>
@@ -50,6 +52,12 @@ export function MeetingCard({ m, onChange, full }: { m: MeetingDto; onChange: ()
   );
 }
 
+/** Discussion écrite pendant la réunion, relue après coup. */
+function ChatLog({ m, onClose }: { m: MeetingDto; onClose: () => void }) {
+  const { data, error } = useSWR<RoomMessage[]>(`/meetings/${m.id}/messages`, get);
+  return <Modal title={t`Discussion · ${m.title}`} onClose={onClose}><ul className="space-y-3 text-sm">{data?.map((c) => <li key={c.id}><p className="text-xs text-ink-muted"><b className="text-ink">{c.own ? t("Vous") : c.name}</b> · {time(c.at)}</p><p className="whitespace-pre-wrap break-words">{c.text}</p></li>)}</ul><ErrorNote>{error && message(error)}</ErrorNote></Modal>;
+}
+
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 const Duration = ({ value }: { value: number }) => <Field label={t("Durée")}><select name="duration" className="field" defaultValue={value}>{[...new Set([...DURATIONS, value])].sort((a, b) => a - b).map((d) => <option key={d} value={d}>{d < 60 ? t`${d} min` : `${Math.floor(d / 60)} h${d % 60 ? ` ${d % 60}` : ""}`}</option>)}</select></Field>;
@@ -62,7 +70,7 @@ function EditDialog({ m, onClose, onDone }: { m: MeetingDto; onClose: () => void
       catch (err) { setError(err instanceof RangeError ? t("Date invalide.") : message(err)); setBusy(false); }
     }}>
       <Field label={t("Sujet")}><input name="title" className="field" required maxLength={120} defaultValue={m.title} /></Field>
-      <div className="grid grid-cols-[3fr_2fr] gap-3"><Field label={t("Date et heure")}><input name="start" type="datetime-local" className="field" defaultValue={start} required /></Field><Duration value={m.durationMin} /></div>
+      <div className="grid gap-3 max-sm:gap-y-4 sm:grid-cols-[3fr_2fr]"><Field label={t("Date et heure")}><input name="start" type="datetime-local" className="field" defaultValue={start} required /></Field><Duration value={m.durationMin} /></div>
       <Field label={t("Description (facultatif)")}><textarea name="description" rows={2} className="field" maxLength={2000} defaultValue={m.description ?? ""} /></Field>
       <p className="text-xs text-ink-muted">{t("Les collègues invités sont prévenus. Si la date change, ils doivent répondre à nouveau ; prévenez vous-même les invités externes.")}</p>
       <ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={busy}>{t("Enregistrer")}</button>
@@ -83,9 +91,9 @@ export function ScheduleDialog({ onClose, onDone, day, team: initial = "" }: { o
         catch (err) { setError(err instanceof RangeError ? t("Date invalide.") : message(err)); setBusy(false); }
       }}>
         <Field label={t("Sujet")}><input name="title" className="field" required maxLength={120} autoFocus /></Field>
-        <div className="grid grid-cols-[3fr_2fr] gap-3"><Field label={t("Date et heure")}><input name="start" type="datetime-local" className="field" defaultValue={local} required /></Field><Duration value={30} /></div>
+        <div className="grid gap-3 max-sm:gap-y-4 sm:grid-cols-[3fr_2fr]"><Field label={t("Date et heure")}><input name="start" type="datetime-local" className="field" defaultValue={local} required /></Field><Duration value={30} /></div>
         <p className="!mt-1.5 text-xs text-ink-muted">{t("Heure de votre appareil (")}{Intl.DateTimeFormat().resolvedOptions().timeZone}).</p>
-        <div className="grid grid-cols-[3fr_2fr] gap-3"><Field label={t("Répétition")}><select className="field" value={every} onChange={(e) => setEvery(e.target.value)}><option value="">{t("Une seule fois")}</option><option value="WORKDAYS">{t("Du lundi au vendredi")}</option><option value="WEEKLY">{t("Chaque semaine")}</option><option value="BIWEEKLY">{t("Toutes les deux semaines")}</option></select></Field>{every && <Field label={t("Nombre de dates")}><input name="count" type="number" className="field" min={2} max={REPEAT_MAX} defaultValue={every === "WORKDAYS" ? 20 : 12} key={every} required /></Field>}</div>
+        <div className="grid gap-3 max-sm:gap-y-4 sm:grid-cols-[3fr_2fr]"><Field label={t("Répétition")}><select className="field" value={every} onChange={(e) => setEvery(e.target.value)}><option value="">{t("Une seule fois")}</option><option value="WORKDAYS">{t("Du lundi au vendredi")}</option><option value="WEEKLY">{t("Chaque semaine")}</option><option value="BIWEEKLY">{t("Toutes les deux semaines")}</option></select></Field>{every && <Field label={t("Nombre de dates")}><input name="count" type="number" className="field" min={2} max={REPEAT_MAX} defaultValue={every === "WORKDAYS" ? 20 : 12} key={every} required /></Field>}</div>
         {teams.some((x) => x.mine) && <Field label={t("Équipe conviée")}><select className="field" value={team} onChange={(e) => setTeam(e.target.value)}><option value="">{t("Aucune")}</option>{teams.filter((x) => x.mine).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
         {people.length > 1 && <fieldset><legend className="mb-1.5 text-sm font-medium">{t("Collègues")}</legend><div className="max-h-36 overflow-y-auto rounded-lg border border-line p-2">{people.filter((p) => p.id !== me.membershipId).map((p) => <label key={p.id} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted"><input type="checkbox" className="h-4 w-4" checked={inTeam.has(p.id) || picked.includes(p.id)} disabled={inTeam.has(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />{p.name}</label>)}</div></fieldset>}
         {!every && <Field label={t("Invités externes (facultatif)")} hint={t("Adresses e-mail séparées par des virgules. Aucun compte n'est nécessaire pour eux.")}><input name="guests" className="field" /></Field>}

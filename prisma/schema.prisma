@@ -573,6 +573,11 @@ model Meeting {
   /// Faux : réunion sensible, jamais enregistrée.
   recordable     Boolean      @default(true)
 
+  /// Faux : seuls l'hôte, les co-hôtes et les personnes à qui il donne la parole ont un micro.
+  micsOpen  Boolean @default(true) @map("mics_open")
+  shareOpen Boolean @default(true) @map("share_open")
+
+  messages   MeetingMessage[]
   invites    MeetingInvite[]
   attendees  Attendee[]
   recordings Recording[]
@@ -612,12 +617,31 @@ model Attendee {
   present        Boolean       @default(false)
   joinedAt       DateTime?     @map("joined_at") @db.Timestamptz
   leftAt         DateTime?     @map("left_at") @db.Timestamptz
+  canSpeak       Boolean       @default(false) @map("can_speak")
+  messages       MeetingMessage[]
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
   meeting        Meeting       @relation(fields: [tenantId, meetingId], references: [tenantId, id], onDelete: Cascade)
 
   @@unique([meetingId, membershipId])
   @@index([tenantId, meetingId])
   @@map("attendees")
+}
+
+/// Message écrit pendant une réunion, gardé avec elle.
+model MeetingMessage {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  meetingId  String   @map("meeting_id") @db.Uuid
+  attendeeId String   @map("attendee_id") @db.Uuid
+  body       String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  meeting    Meeting  @relation(fields: [tenantId, meetingId], references: [tenantId, id], onDelete: Cascade)
+  attendee   Attendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId, createdAt])
+  @@index([attendeeId])
+  @@index([tenantId, createdAt])
+  @@map("meeting_messages")
 }
 
 // ── Exploitation ────────────────────────────────────────────────────

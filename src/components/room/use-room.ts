@@ -1,10 +1,15 @@
 "use client";
 import { ConnectionQuality, ConnectionState, DisconnectReason, Room, RoomEvent, Track, VideoPresets, VideoQuality, AudioPresets, type RemoteTrackPublication } from "livekit-client";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { api } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import type { RoomMessage } from "@/lib/types";
 
 /** auto : qualité adaptée au réseau · eco : 360p au plus · audio : aucune vidéo reçue ni envoyée. */
 export type Mode = "auto" | "eco" | "audio";
 export interface ChatLine { id: string; name: string; text: string; at: number; own: boolean }
+export const REACTIONS = ["👍", "❤️", "👏", "😂", "😮", "🎉"];
+export interface Reaction { id: string; name: string; emoji: string; left: number }
 export type Ending = "left" | "removed" | "ended" | "duplicate" | "lost";
 
 function applyMode(room: Room, mode: Mode) {
@@ -25,27 +30,46 @@ function screenOptions() {
 }
 const SCREEN_SOUND = { audioPreset: AudioPresets.musicStereo, dtx: false, red: false, forceStereo: true };
 
-export function useRoom(onEnd: (why: Ending) => void) {
+/** Droit laissé par l'hôte de publier cette source. */
+export const allowed = (room: Room, source: Track.Source) => { const p = room.localParticipant.permissions; return !p || (p.canPublish && (!p.canPublishSources.length || p.canPublishSources.includes(Track.sourceToProto(source)))); };
+const TOLD: Record<string, string> = { mic: "L'hôte a coupé votre micro.", camera: "L'hôte a coupé votre caméra.", share: "L'hôte a arrêté votre partage d'écran." };
+const line = (m: RoomMessage): ChatLine => ({ ...m, at: Date.parse(m.at) });
+
+export function useRoom(code: string, onEnd: (why: Ending) => void) {
   const [room] = useState(() => new Room({
     // Les vidéos non visibles sont suspendues et leur définition suit la taille affichée.
     adaptiveStream: true, dynacast: true, disconnectOnPageLeave: true,
     videoCaptureDefaults: { resolution: VideoPresets.h720.resolution },
     publishDefaults: { simulcast: true, videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360], audioPreset: AudioPresets.speech, dtx: true, red: true, stopMicTrackOnMute: false },
   }));
-  const [, render] = useReducer((n: number) => n + 1, 0), [mode, setModeState] = useState<Mode>("auto"), [chat, setChat] = useState<ChatLine[]>([]), [megabytes, setMegabytes] = useState(0), [notice, setNotice] = useState("");
+  const [, render] = useReducer((n: number) => n + 1, 0), [mode, setModeState] = useState<Mode>("auto"), [chat, setChat] = useState<ChatLine[]>([]), [megabytes, setMegabytes] = useState(0), [notice, setNotice] = useState(""), [reactions, setReactions] = useState<Reaction[]>([]), reacted = useRef(0);
   const modeRef = useRef<Mode>("auto"), end = useRef(onEnd); end.current = onEnd;
+
+  /** Réaction passagère : affichée quatre secondes, jamais gardée. */
+  const show = useCallback((name: string, emoji: string) => { const id = crypto.randomUUID(); setReactions((l) => [...l.slice(-11), { id, name, emoji, left: Math.round(Math.random() * 40) }]); setTimeout(() => setReactions((l) => l.filter((x) => x.id !== id)), 4000); }, []);
+
+  // La discussion gardée par le serveur fait foi : elle rend aussi ce qui a été écrit avant l'arrivée ou pendant une coupure.
+  const loadChat = useCallback(async () => { try { const saved = (await api<RoomMessage[]>(`/rooms/${code}/messages`)).map(line), ids = new Set(saved.map((m) => m.id)); setChat((c) => [...saved, ...c.filter((m) => !ids.has(m.id))].sort((a, b) => a.at - b.at)); } catch { /* prochaine connexion */ } }, [code]);
+  const tell = useCallback((text: string) => { setNotice(text); setTimeout(() => setNotice((n) => (n === text ? "" : n)), 6000); }, []);
 
   useEffect(() => {
     const refresh = () => render();
-    const redraw = [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.ActiveSpeakersChanged, RoomEvent.ConnectionStateChanged, RoomEvent.ConnectionQualityChanged, RoomEvent.ParticipantAttributesChanged, RoomEvent.AudioPlaybackStatusChanged] as const;
+    const redraw = [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.ActiveSpeakersChanged, RoomEvent.ConnectionStateChanged, RoomEvent.ConnectionQualityChanged, RoomEvent.ParticipantAttributesChanged, RoomEvent.AudioPlaybackStatusChanged, RoomEvent.ParticipantPermissionsChanged] as const;
     redraw.forEach((e) => room.on(e, refresh));
     room.on(RoomEvent.TrackPublished, () => applyMode(room, modeRef.current));
-    room.on(RoomEvent.MediaDevicesError, () => setNotice("Micro ou caméra inaccessible. Vérifiez les autorisations du navigateur."));
+    room.on(RoomEvent.MediaDevicesError, () => setNotice(t("Micro ou caméra inaccessible. Vérifiez les autorisations du navigateur.")));
     room.on(RoomEvent.DataReceived, (data, p, _k, topic) => {
-      if (topic !== "chat" || !p) return;
-      const text = new TextDecoder().decode(data).slice(0, 2000);
-      setChat((c) => [...c.slice(-199), { id: crypto.randomUUID(), name: p.name || "Invité", text, at: Date.now(), own: false }]);
+      const text = new TextDecoder().decode(data).slice(0, 9000);
+      // Sans expéditeur, le message vient du serveur : c'est une commande de l'hôte.
+      if (!p) { if (topic === "host" && TOLD[text]) { tell(t(TOLD[text])); if (text === "share") void room.localParticipant.setScreenShareEnabled(false).then(refresh); } return; }
+      if (topic === "reaction" && REACTIONS.includes(text)) show(p.name || "Invité", text);
+      if (topic !== "message") return;
+      try { const m = JSON.parse(text) as { id: string; text: string }; if (typeof m.id === "string" && typeof m.text === "string") setChat((c) => (c.some((x) => x.id === m.id) ? c : [...c.slice(-999), { id: m.id, name: p.name || t("Invité"), text: m.text.slice(0, 2000), at: Date.now(), own: false }])); } catch { /* message illisible */ }
     });
+    room.on(RoomEvent.Reconnected, () => void loadChat());
+    let could = true;
+    room.on(RoomEvent.ParticipantPermissionsChanged, (_b, p) => { if (p !== room.localParticipant) return; const can = allowed(room, Track.Source.Microphone); if (can !== could) tell(can ? t("Vous pouvez prendre la parole.") : t("L'hôte a réservé la parole. Levez la main pour la demander.")); could = can; });
+    room.on(RoomEvent.Connected, () => { could = allowed(room, Track.Source.Microphone); void loadChat(); });
     room.on(RoomEvent.Disconnected, (r) => end.current(r === DisconnectReason.PARTICIPANT_REMOVED ? "removed" : r === DisconnectReason.ROOM_DELETED || r === DisconnectReason.ROOM_CLOSED ? "ended" : r === DisconnectReason.DUPLICATE_IDENTITY ? "duplicate" : r === DisconnectReason.CLIENT_INITIATED ? "left" : "lost"));
 
     // Données consommées, d'après les compteurs WebRTC de chaque piste.
@@ -61,9 +85,9 @@ export function useRoom(onEnd: (why: Ending) => void) {
       setMegabytes(total / 1_000_000);
     }, 5000);
     return () => { clearInterval(meter); room.removeAllListeners(); void room.disconnect(); };
-  }, [room]);
+  }, [room, show, tell, loadChat]);
 
-  const guard = useCallback(async (fn: () => Promise<unknown>) => { setNotice(""); try { await fn(); } catch (e) { setNotice((e as Error).name === "NotAllowedError" ? "Autorisation refusée par le navigateur." : "Action impossible sur cet appareil."); } render(); }, []);
+  const guard = useCallback(async (fn: () => Promise<unknown>) => { setNotice(""); try { await fn(); } catch (e) { setNotice((e as Error).name === "NotAllowedError" ? t("Autorisation refusée par le navigateur.") : t("Action impossible sur cet appareil.")); } render(); }, []);
   const setMode = useCallback((m: Mode) => {
     modeRef.current = m; setModeState(m); applyMode(room, m);
     if (m === "audio") void guard(() => room.localParticipant.setCameraEnabled(false));
@@ -72,21 +96,28 @@ export function useRoom(onEnd: (why: Ending) => void) {
   const camera = (m: Mode) => (m === "eco" ? { resolution: { ...VideoPresets.h360.resolution, frameRate: 15 } } : undefined);
   const me = room.localParticipant;
   return {
-    room, mode, setMode, chat, megabytes, notice, state: room.state, reconnecting: room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting, quality: me.connectionQuality as ConnectionQuality,
+    room, mode, setMode, chat, reactions, megabytes, notice, state: room.state, reconnecting: room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting, quality: me.connectionQuality as ConnectionQuality,
     connect: async (url: string, token: string, o: { mic: boolean; cam: boolean; mode: Mode; micId?: string; camId?: string }) => {
       modeRef.current = o.mode; setModeState(o.mode);
       if (o.micId) room.options.audioCaptureDefaults = { ...room.options.audioCaptureDefaults, deviceId: o.micId };
       if (o.camId) room.options.videoCaptureDefaults = { ...room.options.videoCaptureDefaults, deviceId: o.camId };
       await room.connect(url, token); applyMode(room, o.mode); void room.startAudio().catch(() => {});
-      if (o.mic) await guard(() => me.setMicrophoneEnabled(true));
+      if (o.mic && allowed(room, Track.Source.Microphone)) await guard(() => me.setMicrophoneEnabled(true));
       if (o.cam && o.mode !== "audio") await guard(() => me.setCameraEnabled(true, camera(o.mode)));
       render();
     },
-    toggleMic: () => guard(() => me.setMicrophoneEnabled(!me.isMicrophoneEnabled)),
+    toggleMic: () => !allowed(room, Track.Source.Microphone) ? tell(t("L'hôte a réservé la parole. Levez la main pour la demander.")) : guard(() => me.setMicrophoneEnabled(!me.isMicrophoneEnabled)),
     toggleCam: () => guard(async () => { if (modeRef.current === "audio") { modeRef.current = "eco"; setModeState("eco"); applyMode(room, "eco"); } await me.setCameraEnabled(!me.isCameraEnabled, camera(modeRef.current)); }),
     toggleScreen: () => guard(() => me.isScreenShareEnabled ? me.setScreenShareEnabled(false) : me.setScreenShareEnabled(true, screenOptions(), SCREEN_SOUND)),
     toggleHand: () => guard(() => me.setAttributes({ main: me.attributes.main ? "" : String(Date.now()) })),
-    say: (text: string) => guard(async () => { await me.publishData(new TextEncoder().encode(text), { reliable: true, topic: "chat" }); setChat((c) => [...c, { id: crypto.randomUUID(), name: me.name || "Vous", text, at: Date.now(), own: true }]); }),
+    react: (emoji: string) => guard(async () => { if (Date.now() - reacted.current < 300) return; reacted.current = Date.now(); show(me.name || "Vous", emoji); await me.publishData(new TextEncoder().encode(emoji), { reliable: true, topic: "reaction" }); }),
+    /** Enregistré d'abord, montré ensuite. Faux si l'envoi a échoué : le texte reste alors dans le champ. */
+    say: async (text: string) => {
+      const id = crypto.randomUUID(); setNotice("");
+      try { await api(`/rooms/${code}/messages`, "POST", { id, body: text }); } catch { tell(t("Message non envoyé. Réessayez.")); return false; }
+      setChat((c) => [...c, { id, name: me.name || t("Vous"), text, at: Date.now(), own: true }]);
+      await me.publishData(new TextEncoder().encode(JSON.stringify({ id, text })), { reliable: true, topic: "message" }).catch(() => {}); return true;
+    },
     startAudio: () => guard(() => room.startAudio()), leave: () => room.disconnect(),
   };
 }

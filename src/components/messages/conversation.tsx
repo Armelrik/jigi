@@ -14,6 +14,7 @@ import type { ConversationDto, FileDto, MeetingDto, MessageDto, Person } from "@
 import { FileList, MicButton, UploadList, VoiceRecorder, canRecord, useUploads } from "./attachments";
 import { NewConversation } from "./new-conversation";
 import { useMessages } from "./use-messages";
+import { EmojiButton } from "@/components/emoji";
 import { t } from "@/lib/i18n";
 
 const EMOJI = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
@@ -128,8 +129,8 @@ function Composer({ conversationId, filesEnabled, members, mentions, reply, onCa
       <UploadList uploads={uploads} />
       {voice === "recording" ? <VoiceRecorder onCancel={() => setVoice("")} onDone={(f) => { uploads.add([f]); setVoice("sending"); }} /> : <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
         {filesEnabled && <><input ref={picker} type="file" multiple hidden aria-label={t("Fichiers à joindre")} onChange={(e) => { uploads.add(e.target.files ?? []); e.target.value = ""; }} /><button type="button" className="icon-btn h-[46px] w-11 shrink-0" onClick={() => picker.current?.click()} disabled={uploads.list.length >= FILES_PER_MESSAGE} aria-label={t("Joindre un fichier")} title={t("Joindre un fichier")}><Paperclip className="h-5 w-5" /></button></>}
-        <textarea ref={box} rows={1} value={v} maxLength={8000} onChange={(e) => change(e.target.value, e.target.selectionStart)} placeholder={t("Écrire un message…")} aria-label={t("Écrire un message")} className="field max-h-40 resize-none py-3" onPaste={(e) => { if (filesEnabled && e.clipboardData.files.length) { e.preventDefault(); uploads.add(e.clipboardData.files); } }}
-          onKeyDown={(e) => { if (e.key === "Escape") setAt(null); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (options[0] && at) pick(options[0]); else send(); } }} />
+        <div className="relative min-w-0 flex-1"><textarea ref={box} rows={1} value={v} maxLength={8000} onChange={(e) => change(e.target.value, e.target.selectionStart)} placeholder={t("Écrire un message…")} aria-label={t("Écrire un message")} className="field block max-h-40 resize-none py-3 pr-11" onPaste={(e) => { if (filesEnabled && e.clipboardData.files.length) { e.preventDefault(); uploads.add(e.clipboardData.files); } }}
+          onKeyDown={(e) => { if (e.key === "Escape") setAt(null); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (options[0] && at) pick(options[0]); else send(); } }} /><EmojiButton box={box} value={v} max={8000} onChange={setV} /></div>
         {filesEnabled && mic && !v.trim() && !uploads.list.length ? <MicButton onClick={() => setVoice("recording")} /> : <button className="btn-primary h-[46px] w-14 shrink-0 p-0" disabled={uploads.busy || (!v.trim() && !ready)} aria-label={t("Envoyer")}><SendHorizontal className="h-5 w-5" /></button>}
       </form>}
     </div>

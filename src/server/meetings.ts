@@ -5,7 +5,7 @@ import { occurrences, type Repeat } from "@/domain/calendar";
 import { decideJoin, overtime, tooEarly } from "@/domain/meeting";
 import { PLANS, billedMinutes } from "@/domain/plans";
 import { meetingIcs } from "@/domain/ics";
-import type { JoinResult, MeetingDto, RoomInfo } from "@/lib/types";
+import type { JoinResult, MeetingDto, RoomInfo, RoomMessage } from "@/lib/types";
 import type { Attendee, Meeting, Prisma } from "@/generated/prisma/client";
 import { audit } from "./audit";
 import { access, refreshCall, sendMessage } from "./chat";
@@ -15,8 +15,8 @@ import { translator } from "./i18n";
 import { cancelMissed } from "./missed";
 import { emailEnabled, sendEmail } from "./email";
 import { meetingUrl } from "./env";
-import { ApiError, forbidden, notFound } from "./http";
-import { closeRoom, joinToken, kick, mediaEnabled, openRoom, stopCapture } from "./media";
+import { ApiError, forbidden, notFound, rateLimit } from "./http";
+import { applyRights, closeRoom, joinToken, kick, lowerHands, mediaEnabled, openRoom, silence, stopCapture, type Rights } from "./media";
 import { pushMeeting } from "./push";
 import { memberChannel, publish } from "./realtime";
 import { closeRecordings, recordingReady } from "./recordings";
@@ -37,8 +37,9 @@ type Row = Prisma.MeetingGetPayload<{ include: typeof include }>;
 async function toDto(tx: Tx, s: AppSession, rows: Row[]): Promise<MeetingDto[]> {
   const hosts = new Map((await tx.membership.findMany({ where: { id: { in: rows.map((r) => r.hostId) } }, include: { user: true } })).map((m) => [m.id, m.user.displayName]));
   const taped = new Map((await tx.recording.groupBy({ by: ["meetingId"], where: { meetingId: { in: rows.map((r) => r.id) }, NOT: { audioEgress: null, videoEgress: null } }, _count: true })).map((r) => [r.meetingId, r._count]));
+  const said = new Map((await tx.meetingMessage.groupBy({ by: ["meetingId"], where: { meetingId: { in: rows.map((r) => r.id) } }, _count: true })).map((r) => [r.meetingId, r._count]));
   return rows.map((m) => ({
-    recordings: taped.get(m.id) ?? 0, teamId: m.teamId,
+    messages: said.get(m.id) ?? 0, recordings: taped.get(m.id) ?? 0, teamId: m.teamId,
     id: m.id, title: m.title, description: m.description, kind: m.kind, state: m.state, code: m.code, url: meetingUrl(m.code), startAt: m.startAt.toISOString(), endedAt: m.endedAt?.toISOString() ?? null,
     series: !!m.seriesId, durationMin: m.durationMin, lobby: m.lobby, isHost: m.hostId === s.membershipId, hostName: hosts.get(m.hostId) ?? "", invitees: m.invites.map((i) => ({ id: i.membershipId, name: i.membership.user.displayName, response: i.response })),
     myResponse: m.invites.find((i) => i.membershipId === s.membershipId)?.response ?? null,
@@ -166,6 +167,8 @@ async function whoAmI(tx: Tx, m: { id: string; tenantId: string }, s: AppSession
     : raw ? await tx.attendee.findFirst({ where: { meetingId: m.id, guestTokenHash: sha256(raw) } }) : null;
   return { member, attendee };
 }
+const lead = (a: { role: string }) => a.role === "HOST" || a.role === "COHOST";
+const rights = (m: Meeting, a: Attendee): Rights => ({ role: a.role, audioOnly: m.audioOnly, mic: m.micsOpen || a.canSpeak || lead(a), share: m.shareOpen || lead(a) });
 const isHost = (m: Meeting, a: Attendee | null, memberId?: string) => m.hostId === memberId || a?.role === "HOST" || a?.role === "COHOST";
 
 /** État de la salle, lu avant l'entrée puis régulièrement pendant la réunion. Applique la durée maximale de l'offre. */
@@ -187,7 +190,9 @@ export async function roomInfo(code: string, s: AppSession | null): Promise<Room
     const waiting = host && m.state !== "ENDED" ? await tx.attendee.findMany({ where: { meetingId: m.id, state: "WAITING", createdAt: { gte: new Date(Date.now() - 12 * 3_600_000) } }, orderBy: { createdAt: "asc" } }) : [];
     const faces = member && m.state === "LIVE" ? await tx.attendee.findMany({ where: { meetingId: m.id, state: { in: ["ADMITTED", "WAITING"] }, membershipId: { not: null } }, select: { id: true, membershipId: true } }) : [];
     const pictures = new Map(faces.length ? (await tx.picture.findMany({ where: { membershipId: { in: faces.map((f) => f.membershipId!) } }, select: { id: true, membershipId: true } })).map((p) => [p.membershipId, p.id]) : []);
+    const speakers = host && !m.micsOpen ? await tx.attendee.findMany({ where: { meetingId: m.id, canSpeak: true }, select: { id: true } }) : [];
     const info: RoomInfo = {
+      micsOpen: m.micsOpen, shareOpen: m.shareOpen, speakers: speakers.map((x) => x.id),
       photos: Object.fromEntries(faces.flatMap((f) => { const p = pictures.get(f.membershipId); return p ? [[f.id, p]] : []; })),
       title: m.title, org: org.name, hostName: hostUser?.user.displayName ?? "", state: m.state, startAt: m.startAt.toISOString(), kind: m.kind, audioOnly: m.audioOnly,
       me: { memberName: member?.user.displayName ?? null, attendee: attendee?.state ?? null, isHost: host }, meetingId: host ? m.id : null, locked: m.locked, lobby: m.lobby,
@@ -245,8 +250,33 @@ export async function joinMeeting(code: string, s: AppSession | null, guestName?
   });
   if (!r.open) return { state: "waiting" };
   try { await openRoom(roomName(r.m), r.plan!.room); } catch { throw new ApiError(503, "media_unavailable", "Le service vidéo ne répond pas. Réessayez dans un instant."); }
-  return { state: "admitted", attendeeId: r.a.id, ...(await joinToken({ room: roomName(r.m), identity: r.a.id, name: r.a.displayName, role: r.a.role, audioOnly: r.m.audioOnly })) };
+  return { state: "admitted", attendeeId: r.a.id, ...(await joinToken({ room: roomName(r.m), identity: r.a.id, name: r.a.displayName, ...rights(r.m, r.a) })) };
 }
+
+// ── Discussion de la réunion ────────────────────────────────────────
+
+async function readMessages(tx: Tx, meetingId: string, own: string | null): Promise<RoomMessage[]> {
+  const rows = (await tx.meetingMessage.findMany({ where: { meetingId }, include: { attendee: true }, orderBy: { createdAt: "desc" }, take: 1000 })).reverse();
+  const ids = [...new Set(rows.flatMap((r) => r.attendee.membershipId ?? []))], names = new Map((ids.length ? await tx.membership.findMany({ where: { id: { in: ids } }, include: { user: true } }) : []).map((x) => [x.id, x.user.displayName]));
+  return rows.map((r) => ({ id: r.id, name: names.get(r.attendee.membershipId ?? "") ?? r.attendee.displayName, text: r.body, at: r.createdAt.toISOString(), own: r.attendeeId === own }));
+}
+/** Seules les personnes admises lisent et écrivent, tant que la réunion est ouverte. */
+async function inRoom(tx: Tx, id: string, s: AppSession | null) {
+  const m = await tx.meeting.findUniqueOrThrow({ where: { id } }), { attendee } = await whoAmI(tx, m, s);
+  if (attendee?.state !== "ADMITTED" || m.state !== "LIVE") throw forbidden("Vous n'êtes pas dans cette réunion.");
+  return attendee;
+}
+export async function roomMessages(code: string, s: AppSession | null) { const ref = await locate(code); return withTenant(ref.tenantId, async (tx) => readMessages(tx, ref.id, (await inRoom(tx, ref.id, s)).id)); }
+export async function sayInRoom(code: string, s: AppSession | null, p: { id: string; body: string }) {
+  const ref = await locate(code), a = await withTenant(ref.tenantId, (tx) => inRoom(tx, ref.id, s));
+  await rateLimit(`salle:${a.id}`, 60, 1);
+  await withTenant(ref.tenantId, (tx) => tx.meetingMessage.createMany({ data: [{ id: p.id, tenantId: ref.tenantId, meetingId: ref.id, attendeeId: a.id, body: p.body }], skipDuplicates: true }));
+}
+export const meetingMessages = (s: AppSession, id: string) => withTenant(s.tenantId, async (tx) => {
+  const m = await tx.meeting.findFirst({ where: { AND: [{ id }, mineOnly(s)] }, include: { attendees: { where: { membershipId: s.membershipId } } } });
+  if (!m || m.attendees[0]?.state === "REMOVED") throw notFound("Réunion");
+  return readMessages(tx, id, m.attendees[0]?.id ?? null);
+});
 
 async function finish(tx: Tx, m: Meeting) {
   const done = await tx.meeting.update({ where: { id: m.id }, data: { state: "ENDED", endedAt: new Date() } });
@@ -256,26 +286,37 @@ async function finish(tx: Tx, m: Meeting) {
   return done;
 }
 
-export type Control = "admit" | "deny" | "remove" | "cohost" | "lock" | "unlock" | "lobby_on" | "lobby_off" | "end";
+export type Control = "admit" | "deny" | "remove" | "cohost" | "lock" | "unlock" | "lobby_on" | "lobby_off" | "end" | "mute" | "mute_all" | "camera_off" | "stop_share" | "lower_hands" | "mics_open" | "mics_closed" | "share_open" | "share_closed" | "speak" | "unspeak";
+const SILENCE = { mute: "mic", camera_off: "camera", stop_share: "share" } as const;
 /** Commandes de l'hôte et des co-hôtes. Aucune commande n'active un micro ou une caméra à distance. */
 export async function controlMeeting(s: AppSession, id: string, action: Control, attendeeId?: string) {
   const after = await withTenant(s.tenantId, async (tx) => {
-    const m = await tx.meeting.findUnique({ where: { id } });
+    let m = await tx.meeting.findUnique({ where: { id } });
     const me = await tx.attendee.findUnique({ where: { meetingId_membershipId: { meetingId: id, membershipId: s.membershipId } } });
     if (!m || (!me && m.hostId !== s.membershipId)) throw notFound("Réunion");
     if (!isHost(m, me, s.membershipId)) throw forbidden("Réservé à l'hôte de la réunion.");
-    let out: { kick?: string; close?: boolean } = {};
+    let out: { kick?: string; close?: boolean; hands?: boolean; silence?: { ids: string[]; what: "mic" | "camera" | "share" }; rights?: (Rights & { identity: string })[] } = {};
+    const others = () => tx.attendee.findMany({ where: { meetingId: id, state: "ADMITTED" } });
     if (action === "end") { await finish(tx, m); out = { close: true }; }
     else if (action === "lock" || action === "unlock") await tx.meeting.update({ where: { id }, data: { locked: action === "lock" } });
     else if (action === "lobby_on" || action === "lobby_off") await tx.meeting.update({ where: { id }, data: { lobby: action === "lobby_on" } });
+    else if (action === "lower_hands") out = { hands: true };
+    else if (action === "mute_all") out = { silence: { what: "mic", ids: (await others()).filter((a) => !lead(a) && a.id !== me?.id).map((a) => a.id) } };
+    else if (action === "mics_open" || action === "mics_closed" || action === "share_open" || action === "share_closed") {
+      m = await tx.meeting.update({ where: { id }, data: action.startsWith("mics") ? { micsOpen: action === "mics_open" } : { shareOpen: action === "share_open" } });
+      if (action === "mics_closed") await tx.attendee.updateMany({ where: { meetingId: id }, data: { canSpeak: false } });
+      out = { rights: (await others()).map((a) => ({ identity: a.id, ...rights(m!, a) })) };
+    }
     else {
       const a = attendeeId ? await tx.attendee.findFirst({ where: { id: attendeeId, meetingId: id } }) : null;
       if (!a) throw notFound("Participant");
       if (a.membershipId === m.hostId) throw forbidden("L'organisateur ne peut pas être modifié.");
       if (action === "cohost") {
         if (!a.membershipId) throw forbidden("Un invité externe ne peut pas être co-hôte.");
-        await tx.attendee.update({ where: { id: a.id }, data: { role: "COHOST" } });
-      } else await tx.attendee.update({ where: { id: a.id }, data: { state: action === "admit" ? "ADMITTED" : action === "deny" ? "DENIED" : "REMOVED" } });
+        out = { rights: [{ identity: a.id, ...rights(m, await tx.attendee.update({ where: { id: a.id }, data: { role: "COHOST" } })) }] };
+      } else if (action === "speak" || action === "unspeak") out = { rights: [{ identity: a.id, ...rights(m, await tx.attendee.update({ where: { id: a.id }, data: { canSpeak: action === "speak" } })) }] };
+      else if (action === "mute" || action === "camera_off" || action === "stop_share") out = { silence: { ids: [a.id], what: SILENCE[action] } };
+      else await tx.attendee.update({ where: { id: a.id }, data: { state: action === "admit" ? "ADMITTED" : action === "deny" ? "DENIED" : "REMOVED" } });
       if (action === "remove") {
         out = { kick: a.id };
         // Sans salle d'attente, un invité exclu reviendrait sous un autre nom.
@@ -287,6 +328,9 @@ export async function controlMeeting(s: AppSession, id: string, action: Control,
   });
   if (after.kick) await kick(after.room, after.kick);
   if (after.close) await closeRoom(after.room);
+  if (after.rights) await applyRights(after.room, after.rights);
+  if (after.silence) await silence(after.room, after.silence.ids, after.silence.what);
+  if (after.hands) await lowerHands(after.room);
 }
 
 /** Coupe les sessions média d'un membre révoqué, et son e-mail encore programmé. */

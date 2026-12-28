@@ -21,6 +21,10 @@ async function expire(tenantId: string) {
     return days ? (await tx.file.updateMany({ where: { dailyRunId: { not: null }, createdAt: { lt: new Date(Date.now() - days * 86_400_000) } }, data: { state: "TRASH", dailyRunId: null } })).count : 0;
   });
   if (storageConfig()) for (let i = 0; i < spoken; i += 25) await sweep(tenantId);
+  await withTenant(tenantId, async (tx) => {
+    const { retentionDays: days } = await tx.organization.findUniqueOrThrow({ where: { id: tenantId }, select: { retentionDays: true } });
+    if (days) await tx.meetingMessage.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - days * 86_400_000) } } });
+  });
   for (let round = 0; round < 10; round++) {
     const { gone, files } = await withTenant(tenantId, async (tx) => {
       const { retentionDays: days } = await tx.organization.findUniqueOrThrow({ where: { id: tenantId }, select: { retentionDays: true } });

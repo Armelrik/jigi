@@ -15,7 +15,7 @@ const END: Record<Ending, [string, string]> = {
 export function RoomScreen({ code, initial, logo }: { code: string; initial: RoomInfo; logo: string | null }) {
   const [info, setInfo] = useState(initial), [step, setStep] = useState<"ready" | "waiting" | "in" | Ending>("ready"), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const choice = useRef<Choice | null>(null);
-  const r = useRoom(useCallback((why: Ending) => setStep(why), []));
+  const r = useRoom(code, useCallback((why: Ending) => setStep(why), []));
   const refresh = useCallback(async () => { try { const i = await api<RoomInfo>(`/rooms/${code}`); setInfo(i); return i; } catch { return null; } }, [code]);
   const enter = useCallback(async (c: Choice) => {
     choice.current = c; setBusy(true); setError("");

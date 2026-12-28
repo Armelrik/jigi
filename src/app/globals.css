@@ -22,6 +22,16 @@ button:not(:disabled) { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 @utility field { @apply w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-base text-ink outline-none transition placeholder:text-ink-muted focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 md:text-sm; }
+/* Listes et dates : même hauteur partout. Sans cela, l'iPhone leur impose sa propre taille et elles débordent. */
+select.field, input.field { min-width: 0; min-height: 46px; }
+select.field, input.field:is([type="date"], [type="time"], [type="datetime-local"]) { appearance: none; -webkit-appearance: none; }
+input.field::-webkit-date-and-time-value { text-align: left; }
+select.field { padding-right: 2.25rem; background-repeat: no-repeat; background-position: right .7rem center; background-size: 1rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%237c89a5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+@media (min-width: 48rem) { select.field, input.field { min-height: 42px; } }
+
+@keyframes envol { 0% { opacity: 0; transform: translateY(1.5rem) scale(.6); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-7rem); } }
+@utility reaction { animation: envol 4s ease-out both; }
+
 @utility btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50; }
 @utility btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-brand-500 text-white hover:bg-brand-600; }
 @utility btn-soft { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border border-line bg-surface text-ink hover:bg-surface-muted; }
