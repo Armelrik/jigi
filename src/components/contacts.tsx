@@ -4,6 +4,7 @@ import { useState } from "react";
 import useSWR from "swr";
 import { Copy, MessageCircle, MoreVertical, Search, UserPlus } from "lucide-react";
 import { Avatar, ErrorNote, Field, Modal, PRESENCE } from "@/components/ui";
+import { WhatsApp } from "@/components/share";
 import { useApp, usePeople, useTeams } from "@/components/shell/context";
 import { ROLE_LABEL, assignableRoles, can, canManageMember, type Role } from "@/domain/roles";
 import { api, get, message } from "@/lib/api";
@@ -30,7 +31,21 @@ export function ContactsScreen() {
 function Invite({ role, onClose }: { role: Role; onClose: () => void }) {
   const [error, setError] = useState(""), [done, setDone] = useState<{ sent: boolean; url: string; email: string } | null>(null), [copied, setCopied] = useState(false);
   if (done) return <Modal title={t("Invitation créée")} onClose={onClose}><p className="mb-3 text-sm">{done.sent ? t`Un e-mail est parti à ${done.email}. Vous pouvez aussi transmettre ce lien :` : t`Transmettez ce lien à ${done.email}, par WhatsApp par exemple :`}</p><div className="flex gap-2"><input readOnly className="field" value={done.url} aria-label={t("Lien d'invitation")} onFocus={(e) => e.target.select()} /><button className="btn-primary px-3" onClick={async () => { await navigator.clipboard.writeText(done.url).then(() => setCopied(true), () => {}); }}><Copy className="h-4 w-4" />{copied ? t("Copié") : t("Copier")}</button></div><p className="mt-3 text-xs text-ink-muted">{t("Lien personnel, valable 7 jours, utilisable une seule fois.")}</p></Modal>;
-  return <Modal title={t("Inviter un collègue")} onClose={onClose}><form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); setError(""); const f = Object.fromEntries(new FormData(e.currentTarget)) as { email: string; role: string }; try { setDone({ ...(await api<{ sent: boolean; url: string }>("/invitations", "POST", f)), email: f.email }); } catch (err) { setError(message(err)); } }}><Field label={t("Adresse e-mail")}><input className="field" name="email" type="email" required autoFocus /></Field><Field label={t("Rôle")}><select className="field" name="role" defaultValue="MEMBER">{assignableRoles(role).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}</select></Field><ErrorNote>{error}</ErrorNote><button className="btn-primary w-full">{t("Créer l'invitation")}</button></form></Modal>;
+  return <Modal title={t("Inviter un collègue")} onClose={onClose}><TeamLink /><h3 className="mb-3 mt-5 border-t border-line pt-5 text-sm font-semibold">{t("Inviter une personne précise")}</h3><form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); setError(""); const f = Object.fromEntries(new FormData(e.currentTarget)) as { email: string; role: string }; try { setDone({ ...(await api<{ sent: boolean; url: string }>("/invitations", "POST", f)), email: f.email }); } catch (err) { setError(message(err)); } }}><Field label={t("Adresse e-mail")}><input className="field" name="email" type="email" required /></Field><Field label={t("Rôle")}><select className="field" name="role" defaultValue="MEMBER">{assignableRoles(role).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}</select></Field><ErrorNote>{error}</ErrorNote><button className="btn-primary w-full">{t("Créer l'invitation")}</button></form></Modal>;
+}
+/** Lien valable pour toute l'équipe, à partager dans un groupe WhatsApp par exemple. */
+function TeamLink() {
+  const { me } = useApp(), { data, mutate } = useSWR<{ link: { url: string; uses: number; expiresAt: string } | null }>("/invitations/link", get), [error, setError] = useState(""), [copied, setCopied] = useState(false), link = data?.link;
+  const run = async (method: "POST" | "DELETE") => { setError(""); setCopied(false); try { await api("/invitations/link", method, method === "POST" ? {} : undefined); await mutate(); } catch (e) { setError(message(e)); } };
+  return (
+    <section className="space-y-3" aria-label={t("Lien pour toute l'équipe")}><div><h3 className="text-sm font-semibold">{t("Lien pour toute l'équipe")}</h3><p className="mt-1 text-xs text-ink-muted">{t("Toute personne qui a ce lien peut entrer dans l'espace comme membre. Partagez-le seulement avec votre équipe.")}</p></div>
+      {link ? <><input readOnly className="field" value={link.url} aria-label={t("Lien pour toute l'équipe")} onFocus={(e) => e.target.select()} />
+        <div className="flex flex-wrap gap-2"><WhatsApp className="btn-primary px-3" url={link.url} text={t`Rejoignez l'équipe ${me.org.name} sur Jigi :`} /><button type="button" className="btn-soft px-3" onClick={() => void navigator.clipboard.writeText(link.url).then(() => setCopied(true), () => {})}><Copy className="h-4 w-4" />{copied ? t("Copié") : t("Copier")}</button></div>
+        <p className="text-xs text-ink-muted">{t`Valable jusqu'au ${new Date(link.expiresAt).toLocaleDateString(locale())} · ${link.uses} arrivée${link.uses > 1 ? "s" : ""}`}</p>
+        <div className="flex gap-4 text-xs font-semibold"><button type="button" className="text-link hover:underline" onClick={() => run("POST")}>{t("Remplacer par un nouveau lien")}</button><button type="button" className="text-red-700 hover:underline dark:text-red-300" onClick={() => run("DELETE")}>{t("Désactiver")}</button></div></>
+        : <button type="button" className="btn-primary w-full" disabled={!data} onClick={() => run("POST")}>{t("Créer le lien")}</button>}
+      <ErrorNote>{error}</ErrorNote></section>
+  );
 }
 function Manage({ p, me, onClose, onDone }: { p: Person; me: Role; onClose: () => void; onDone: () => void }) {
   const [error, setError] = useState(""), [confirm, setConfirm] = useState<"revoke" | "owner" | null>(null);

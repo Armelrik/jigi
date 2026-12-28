@@ -4,6 +4,8 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import type { RoomMessage } from "@/lib/types";
+import { capStep } from "@/domain/data-saver";
+import { countUsage, saverPrefs } from "@/lib/saver";
 import { blurSupported, blurWanted, createBlur, rememberBlur, setBlur } from "./blur";
 
 /** auto : qualité adaptée au réseau · eco : 360p au plus · audio : aucune vidéo reçue ni envoyée. */
@@ -44,7 +46,7 @@ export function useRoom(code: string, onEnd: (why: Ending) => void) {
     publishDefaults: { simulcast: true, videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360], audioPreset: AudioPresets.speech, dtx: true, red: true, stopMicTrackOnMute: false },
   }));
   const [, render] = useReducer((n: number) => n + 1, 0), [mode, setModeState] = useState<Mode>("auto"), [chat, setChat] = useState<ChatLine[]>([]), [megabytes, setMegabytes] = useState(0), [notice, setNotice] = useState(""), [reactions, setReactions] = useState<Reaction[]>([]), reacted = useRef(0), [blur, setBlurState] = useState(false), [canBlur, setCanBlur] = useState(false), blurRef = useRef(false);
-  const modeRef = useRef<Mode>("auto"), end = useRef(onEnd); end.current = onEnd;
+  const modeRef = useRef<Mode>("auto"), end = useRef(onEnd), modes = useRef<(m: Mode) => void>(() => {}); end.current = onEnd;
 
   /** Réaction passagère : affichée quatre secondes, jamais gardée. */
   const show = useCallback((name: string, emoji: string) => { const id = crypto.randomUUID(); setReactions((l) => [...l.slice(-11), { id, name, emoji, left: Math.round(Math.random() * 40) }]); setTimeout(() => setReactions((l) => l.filter((x) => x.id !== id)), 4000); }, []);
@@ -74,7 +76,7 @@ export function useRoom(code: string, onEnd: (why: Ending) => void) {
     room.on(RoomEvent.Disconnected, (r) => end.current(r === DisconnectReason.PARTICIPANT_REMOVED ? "removed" : r === DisconnectReason.ROOM_DELETED || r === DisconnectReason.ROOM_CLOSED ? "ended" : r === DisconnectReason.DUPLICATE_IDENTITY ? "duplicate" : r === DisconnectReason.CLIENT_INITIATED ? "left" : "lost"));
 
     // Données consommées, d'après les compteurs WebRTC de chaque piste.
-    const seen = new Map<string, number>(); let total = 0;
+    const seen = new Map<string, number>(); let total = 0, counted = 0, step = "none"; const { cap } = saverPrefs();
     const meter = setInterval(async () => {
       for (const p of [room.localParticipant, ...room.remoteParticipants.values()]) for (const pub of p.trackPublications.values()) {
         const report = await (pub.track as { getRTCStatsReport?: () => Promise<RTCStatsReport | undefined> } | undefined)?.getRTCStatsReport?.().catch(() => undefined);
@@ -83,7 +85,11 @@ export function useRoom(code: string, onEnd: (why: Ending) => void) {
           const k = `${pub.trackSid}:${s.id}`, v = s.bytesReceived ?? s.bytesSent ?? 0; total += Math.max(0, v - (seen.get(k) ?? 0)); seen.set(k, v);
         });
       }
-      setMegabytes(total / 1_000_000);
+      const mb = total / 1_000_000; setMegabytes(mb); countUsage(mb - counted); counted = mb;
+      // Chaque palier n'agit qu'une fois : la personne peut ensuite rallumer la vidéo si elle le décide.
+      const next = capStep(mb, cap); if (next === step) return; step = next;
+      if (next === "audio" && modeRef.current !== "audio") { modes.current("audio"); tell(t`Plafond de ${cap} Mo atteint : la vidéo est arrêtée, la voix continue.`); }
+      else if (next === "eco" && modeRef.current === "auto") { modes.current("eco"); tell(t`Plafond de ${cap} Mo bientôt atteint : la vidéo est réduite.`); }
     }, 5000);
     return () => { clearInterval(meter); room.removeAllListeners(); void room.disconnect(); };
   }, [room, show, tell, loadChat]);
@@ -94,11 +100,18 @@ export function useRoom(code: string, onEnd: (why: Ending) => void) {
     if (m === "audio") void guard(() => room.localParticipant.setCameraEnabled(false));
     else if (room.localParticipant.isCameraEnabled) void guard(async () => { await room.localParticipant.setCameraEnabled(false); await camOn(m); });
   }, [room, guard]);
+  modes.current = setMode;
   const slow = useRef(() => {});
   /** Flou voulu mais impossible : la caméra reste coupée plutôt que de montrer la pièce sans prévenir. */
   const camOn = async (m: Mode) => {
     const pub = room.localParticipant.getTrackPublication(Track.Source.Camera);
-    if (blurRef.current && !pub) await room.localParticipant.setCameraEnabled(true, { ...camera(m), processor: await createBlur(() => slow.current()) });
+    if (blurRef.current && !pub) {
+      const wait = t("Préparation du flou…"); setNotice(wait);
+      try { await room.localParticipant.setCameraEnabled(true, { ...camera(m), processor: await createBlur(() => slow.current()) }); } finally { setNotice((n) => (n === wait ? "" : n)); }
+      // Le flou a pu être arrêté pendant la publication : l'image envoyée doit suivre ce que l'écran annonce.
+      const track = room.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as LocalVideoTrack | undefined;
+      if (track && !blurRef.current) await setBlur(track, false);
+    }
     else { if (blurRef.current && pub?.videoTrack) await setBlur(pub.videoTrack as LocalVideoTrack, true, () => slow.current()); await room.localParticipant.setCameraEnabled(true, camera(m)); }
   };
   const toggleBlur = (on: boolean, note?: string) => guard(async () => {

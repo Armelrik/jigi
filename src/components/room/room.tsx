@@ -5,6 +5,7 @@ import { api, message, RequestError } from "@/lib/api";
 import type { JoinResult, RoomInfo } from "@/lib/types";
 import { Prejoin, type Choice } from "./prejoin";
 import { Stage } from "./stage";
+import { mo } from "@/components/data-saver";
 import { useRoom, type Ending } from "./use-room";
 import { t } from "@/lib/i18n";
 
@@ -44,6 +45,7 @@ export function RoomScreen({ code, initial, logo }: { code: string; initial: Roo
   return (
     <main className="grid min-h-dvh place-items-center p-6 text-center"><div className="max-w-sm"><Logo />
       <h1 className="mt-8 font-display text-2xl font-bold" role="status">{title}</h1><p className="mt-2 text-ink-muted">{text}</p>
+      {step !== "waiting" && r.megabytes >= 0.1 && <p className="mt-2 text-sm text-ink-muted">{t("Données utilisées dans cette réunion :")}{" "}{t("environ")}{" "}{mo(r.megabytes)}{" "}{t("Mo")}</p>}
       <div className="mt-6 flex justify-center gap-2">{(step === "left" || step === "lost" || step === "duplicate") && info.state !== "ENDED" && <button className="btn-primary" onClick={() => location.reload()}>{t("Revenir")}</button>}{info.me.memberName && <a className="btn-soft" href="/">{t("Aller à l'accueil")}</a>}{step === "waiting" && <button className="btn-soft" onClick={() => location.reload()}>{t("Annuler")}</button>}</div>
     </div></main>
   );

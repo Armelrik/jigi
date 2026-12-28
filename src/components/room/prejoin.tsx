@@ -6,6 +6,7 @@ import { Logo } from "@/components/logo";
 import { cn } from "@/lib/cn";
 import { range } from "@/lib/format";
 import type { RoomInfo } from "@/lib/types";
+import { saverOn } from "@/lib/saver";
 import type { Mode } from "./use-room";
 import { LocalVideoTrack } from "livekit-client";
 import { blurSupported, blurWanted, rememberBlur, setBlur } from "./blur";
@@ -16,21 +17,23 @@ export interface Choice { name: string; mic: boolean; cam: boolean; mode: Mode; 
 
 export function Prejoin({ info, logo, busy, error, onJoin }: { info: RoomInfo; logo: string | null; busy: boolean; error: string; onJoin: (c: Choice) => void }) {
   const [name, setName] = useState(""), [mic, setMic] = useState(true), [cam, setCam] = useState(!info.audioOnly), [lite, setLite] = useState(false), [warn, setWarn] = useState(""), [devices, setDevices] = useState<MediaDeviceInfo[]>([]), [micId, setMicId] = useState<string>(), [camId, setCamId] = useState<string>();
+  /** L'explication reste affichée quand l'aperçu redémarre sans flou. */
+  const keep = useRef(false);
   const video = useRef<HTMLVideoElement>(null), [level, setLevel] = useState(0), [canBlur, setCanBlur] = useState(false), [blur, setBlurOn] = useState(false), [preparing, setPreparing] = useState(false);
   useEffect(() => { void blurSupported().then((ok) => { setCanBlur(ok); setBlurOn(ok && blurWanted()); }); }, []);
-  useEffect(() => { try { setName(localStorage.getItem("jigi-guest-name") ?? ""); const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection; if (c?.saveData || /2g|3g/.test(c?.effectiveType ?? "")) { setLite(true); setCam(false); } } catch { /* stockage refusé */ } }, []);
+  useEffect(() => { try { setName(localStorage.getItem("jigi-guest-name") ?? ""); if (saverOn()) setLite(true); const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection; if (c?.saveData || /2g|3g/.test(c?.effectiveType ?? "")) { setLite(true); setCam(false); } } catch { /* stockage refusé */ } }, []);
   useEffect(() => {
     let stream: MediaStream | null = null, track: LocalVideoTrack | null = null, off = false, ctx: AudioContext | null = null, timer: ReturnType<typeof setInterval> | undefined;
     if (!mic && !cam) { setLevel(0); return; }
     if (!navigator.mediaDevices?.getUserMedia) { setWarn(t("Ce navigateur ne permet pas les appels. Utilisez une version récente de Chrome, Edge, Firefox ou Safari.")); return; }
     navigator.mediaDevices.getUserMedia({ audio: mic ? { deviceId: micId } : false, video: cam ? { deviceId: camId, width: 640, height: 360 } : false }).then(async (s) => {
       if (off) { s.getTracks().forEach((t) => t.stop()); return; }
-      stream = s; setWarn(""); setDevices(await navigator.mediaDevices.enumerateDevices());
+      stream = s; if (!keep.current) setWarn(""); keep.current = false; setDevices(await navigator.mediaDevices.enumerateDevices());
       if (video.current) video.current.srcObject = cam ? s : null;
       if (cam && blur) {
         // Aperçu flouté comme le verront les autres (image normale, visible de soi seul, le temps de la préparation) ; en cas d'échec, on le dit et on revient à l'image normale.
         setPreparing(true); track = new LocalVideoTrack(s.getVideoTracks()[0]!, undefined, true);
-        try { await setBlur(track, true); if (!off && video.current) track.attach(video.current); } catch { if (!off) { setBlurOn(false); rememberBlur(false); setWarn(t("Le flou n'est pas possible sur cet appareil.")); } }
+        try { await setBlur(track, true, () => { if (off) return; keep.current = true; setBlurOn(false); rememberBlur(false); setWarn(t("Flou arrêté : cet appareil est trop lent pour le garder fluide.")); }); if (!off && video.current) track.attach(video.current); } catch { if (!off) { keep.current = true; setBlurOn(false); rememberBlur(false); setWarn(t("Le flou n'est pas possible sur cet appareil.")); } }
         setPreparing(false); if (off) { track.stop(); return; }
       }
       if (mic) { ctx = new AudioContext(); const a = ctx.createAnalyser(); a.fftSize = 256; ctx.createMediaStreamSource(s).connect(a); const buf = new Uint8Array(a.frequencyBinCount); timer = setInterval(() => { a.getByteFrequencyData(buf); setLevel(Math.min(1, buf.reduce((n, x) => n + x, 0) / buf.length / 60)); }, 120); }

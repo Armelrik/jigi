@@ -32,6 +32,7 @@ export const DELETE = authed(async ({ s, params }) => {
     const m = await target(tx, s, params.id!);
     if ((await tx.membership.updateMany({ where: { id: m.id, status: "ACTIVE" }, data: { status: "REVOKED" } })).count === 0) throw new ApiError(409, "state", "Membre déjà retiré.");
     await leaveEverything(tx, [m.id]);
+    await tx.joinLink.deleteMany(); // la personne connaît peut-être le lien partagé
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: "member.revoke", target: m.id });
   });
   await evictMember(s.tenantId, params.id!);

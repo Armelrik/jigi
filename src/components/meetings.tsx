@@ -10,6 +10,7 @@ import { ActionRow } from "@/components/daily";
 import { REPEAT_MAX } from "@/domain/calendar";
 import { api, get, message } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { WhatsApp } from "@/components/share";
 import { dayLabel, localInput, range, time } from "@/lib/format";
 import { peerId, type ActionDto, type MeetingDto, type RoomMessage } from "@/lib/types";
 import { t } from "@/lib/i18n";
@@ -40,6 +41,7 @@ export function MeetingCard({ m, onChange, full }: { m: MeetingDto; onChange: ()
       {full && !past && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
         {m.myResponse && <div className="flex gap-1" role="group" aria-label={t("Votre réponse")}>{([["ACCEPTED", t("Je viens")], ["TENTATIVE", t("Peut-être")], ["DECLINED", t("Non")]] as const).map(([v, l]) => <button key={v} aria-pressed={m.myResponse === v} onClick={() => act(() => api(`/meetings/${m.id}/rsvp`, "POST", { response: v }))} className={cn("rounded-lg border px-2.5 py-1.5 text-xs font-medium", m.myResponse === v ? "border-brand-400 bg-tint text-link" : "border-line hover:bg-surface-muted")}>{l}</button>)}</div>}
         <button className="btn-soft px-2.5 py-1.5 text-xs" onClick={() => act(async () => { await navigator.clipboard.writeText(m.url); setCopied(true); setTimeout(() => setCopied(false), 2000); })}>{copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}{copied ? t("Copié") : t("Copier le lien")}</button>
+        <WhatsApp url={m.url} text={t`Réunion Jigi : ${m.title}, ${range(m.startAt, m.durationMin)}`} />
         {m.kind === "SCHEDULED" && <a className="btn-soft px-2.5 py-1.5 text-xs" href={`/api/v1/meetings/${m.id}/ics`}><Download className="h-3.5 w-3.5" />{t("Agenda")}</a>}
         {m.isHost && m.state === "SCHEDULED" && <button className="btn-soft px-2.5 py-1.5 text-xs" onClick={() => setEdit(true)}><Pencil className="h-3.5 w-3.5" />{t("Modifier")}</button>}
         {m.isHost && m.state === "SCHEDULED" && <button className="btn px-2.5 py-1.5 text-xs text-red-700 hover:bg-red-500/10 dark:text-red-300" onClick={() => setCancel(true)}><X className="h-3.5 w-3.5" />{t("Annuler")}</button>}

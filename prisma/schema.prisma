@@ -302,6 +302,18 @@ model Invitation {
   @@map("invitations")
 }
 
+/// Lien d'invitation partageable. Le jeton reste lisible par les administrateurs, pour être partagé à nouveau.
+model JoinLink {
+  tenantId  String   @id @map("tenant_id") @db.Uuid
+  token     String   @unique
+  createdBy String   @map("created_by") @db.Uuid
+  uses      Int      @default(0)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("join_links")
+}
+
 // ── Messagerie ──────────────────────────────────────────────────────
 
 model Conversation {
