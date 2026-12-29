@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ContactInput, readContact } from "@/components/auth/contact";
 import { useApp } from "@/components/shell/context";
-import { ErrorNote, Field, Modal } from "@/components/ui";
+import { ErrorNote, Field, Modal, PasswordInput } from "@/components/ui";
 import { formatPhone } from "@/domain/phone";
 import { api, message } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -28,7 +28,7 @@ export function ContactSettings({ className, heading }: { className: string; hea
         {open === "phone" && <Field label={t("Numéro de téléphone")} hint={t("Vous pourrez vous connecter avec ce numéro et votre mot de passe habituel.")}><ContactInput name="phone" only /></Field>}
         {open === "email" && <Field label={t("Adresse e-mail")}><input className="field" name="email" type="email" autoComplete="email" required /></Field>}
         {open === "remove" && <p className="text-sm">{t("Vous ne pourrez plus vous connecter avec ce numéro.")}</p>}
-        <Field label={t("Mot de passe actuel")}><input className="field" type="password" name="current" autoComplete="current-password" required /></Field>
+        <Field label={t("Mot de passe actuel")}><PasswordInput name="current" autoComplete="current-password" required /></Field>
         <ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={busy}>{open === "remove" ? t("Retirer") : t("Enregistrer")}</button></form></Modal>}
     </section>
   );

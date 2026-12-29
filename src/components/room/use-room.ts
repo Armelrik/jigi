@@ -57,7 +57,7 @@ export function useRoom(code: string, onEnd: (why: Ending) => void) {
 
   useEffect(() => {
     const refresh = () => render();
-    const redraw = [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.ActiveSpeakersChanged, RoomEvent.ConnectionStateChanged, RoomEvent.ConnectionQualityChanged, RoomEvent.ParticipantAttributesChanged, RoomEvent.AudioPlaybackStatusChanged, RoomEvent.ParticipantPermissionsChanged] as const;
+    const redraw = [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.ActiveSpeakersChanged, RoomEvent.ConnectionStateChanged, RoomEvent.ConnectionQualityChanged, RoomEvent.ParticipantAttributesChanged, RoomEvent.ParticipantNameChanged, RoomEvent.AudioPlaybackStatusChanged, RoomEvent.ParticipantPermissionsChanged] as const;
     redraw.forEach((e) => room.on(e, refresh));
     room.on(RoomEvent.TrackPublished, () => applyMode(room, modeRef.current));
     room.on(RoomEvent.MediaDevicesError, () => setNotice(t("Micro ou caméra inaccessible. Vérifiez les autorisations du navigateur.")));
@@ -125,11 +125,12 @@ export function useRoom(code: string, onEnd: (why: Ending) => void) {
   const me = room.localParticipant;
   return {
     room, mode, setMode, chat, reactions, megabytes, notice, state: room.state, reconnecting: room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting, quality: me.connectionQuality as ConnectionQuality,
-    connect: async (url: string, token: string, o: { mic: boolean; cam: boolean; mode: Mode; blur: boolean; micId?: string; camId?: string }) => {
+    connect: async (url: string, token: string, o: { mic: boolean; cam: boolean; mode: Mode; blur: boolean; avatar: string | null; micId?: string; camId?: string }) => {
       modeRef.current = o.mode; setModeState(o.mode);
       if (o.micId) room.options.audioCaptureDefaults = { ...room.options.audioCaptureDefaults, deviceId: o.micId };
       if (o.camId) room.options.videoCaptureDefaults = { ...room.options.videoCaptureDefaults, deviceId: o.camId };
       await room.connect(url, token); applyMode(room, o.mode); void room.startAudio().catch(() => {});
+      if (o.avatar) void me.setAttributes({ avatar: o.avatar }).catch(() => {});
       if (o.mic && allowed(room, Track.Source.Microphone)) await guard(() => me.setMicrophoneEnabled(true));
       if (o.cam && o.mode !== "audio") { blurRef.current = o.blur && blurWanted(); setBlurState(blurRef.current); await guard(() => camOn(o.mode)); }
       render();
@@ -137,6 +138,7 @@ export function useRoom(code: string, onEnd: (why: Ending) => void) {
     toggleMic: () => !allowed(room, Track.Source.Microphone) ? tell(t("L'hôte a réservé la parole. Levez la main pour la demander.")) : guard(() => me.setMicrophoneEnabled(!me.isMicrophoneEnabled)),
     toggleCam: () => guard(async () => { if (modeRef.current === "audio") { modeRef.current = "eco"; setModeState("eco"); applyMode(room, "eco"); } if (me.isCameraEnabled) await me.setCameraEnabled(false); else await camOn(modeRef.current); }), blur, canBlur, toggleBlur: () => toggleBlur(!blurRef.current),
     toggleScreen: () => guard(() => me.isScreenShareEnabled ? me.setScreenShareEnabled(false) : me.setScreenShareEnabled(true, screenOptions(), SCREEN_SOUND)),
+    setAvatar: (code: string | null) => guard(() => me.setAttributes({ avatar: code ?? "" })),
     toggleHand: () => guard(() => me.setAttributes({ main: me.attributes.main ? "" : String(Date.now()) })),
     react: (emoji: string) => guard(async () => { if (Date.now() - reacted.current < 300) return; reacted.current = Date.now(); show(me.name || "Vous", emoji); await me.publishData(new TextEncoder().encode(emoji), { reliable: true, topic: "reaction" }); }),
     /** Enregistré d'abord, montré ensuite. Faux si l'envoi a échoué : le texte reste alors dans le champ. */

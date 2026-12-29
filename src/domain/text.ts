@@ -27,7 +27,7 @@ export function channelSlug(name: string): string {
 }
 
 export function initials(name: string): string {
-  const w = name.trim().split(/\s+/);
+  const w = name.replace(/\([^)]*\)/g, " ").split(/[^\p{L}\p{N}\p{M}'’]+/u).filter(Boolean);
   return ((w[0]?.[0] ?? "?") + (w.length > 1 ? w[w.length - 1]![0] : "")).toUpperCase();
 }
 

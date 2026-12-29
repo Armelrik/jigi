@@ -35,12 +35,13 @@ export async function deleteAccount(s: AppSession, password?: string) {
     await withTenant(m.tenantId, async (tx) => {
       await tx.membership.update({ where: { id: m.id }, data: { status: "REVOKED", title: null } });
       await tx.fieldReport.updateMany({ where: { message: { is: { senderId: m.id } } }, data: { latitude: null, longitude: null, accuracy: null } });
+      await tx.attendee.updateMany({ where: { membershipId: m.id }, data: { displayName: "Ancien membre" } });
       await leaveEverything(tx, [m.id]);
     });
     await evictMember(m.tenantId, m.id);
   }
   await db().$transaction([
     db().session.deleteMany({ where: { userId: s.userId } }), db().userToken.deleteMany({ where: { userId: s.userId } }), db().externalIdentity.deleteMany({ where: { userId: s.userId } }), db().pushSubscription.deleteMany({ where: { userId: s.userId } }),
-    db().user.update({ where: { id: s.userId }, data: { email: `supprime-${s.userId}@jigi.invalid`, phone: null, phoneVerifiedAt: null, displayName: "Ancien membre", passwordHash: null, emailVerifiedAt: null, totpSecret: null, totpEnabledAt: null, recoveryCodes: [] } }),
+    db().user.update({ where: { id: s.userId }, data: { email: `supprime-${s.userId}@jigi.invalid`, phone: null, phoneVerifiedAt: null, displayName: "Ancien membre", passwordHash: null, emailVerifiedAt: null, totpSecret: null, totpEnabledAt: null, recoveryCodes: [], avatar: null } }),
   ]);
 }

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { RequestError, api, message } from "@/lib/api";
-import { ErrorNote, Field } from "@/components/ui";
+import { ErrorNote, Field, PasswordInput } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { ContactInput, readContact } from "./contact";
 
@@ -18,7 +18,7 @@ export function AuthForm({ action, fields, submit, next, extra, done }: { action
       try { await api(action, "POST", { ...extra, ...values(new FormData(e.currentTarget)) }); if (next) location.assign(next); else { setOk(true); setBusy(false); } }
       catch (err) { setBusy(false); if (err instanceof RequestError && err.code === "mfa_required" && !mfa) return setMfa(true); setError(message(err)); }
     }}>
-      {fields.map((f) => <Field key={f.name} label={f.label} hint={f.hint}>{f.type === "contact" ? <ContactInput autoComplete={f.autoComplete} /> : <input className="field" name={f.name} type={f.type ?? "text"} autoComplete={f.autoComplete} required />}</Field>)}
+      {fields.map((f) => <Field key={f.name} label={f.label} hint={f.hint}>{f.type === "contact" ? <ContactInput autoComplete={f.autoComplete} /> : f.type === "password" ? <PasswordInput name={f.name} autoComplete={f.autoComplete} required /> : <input className="field" name={f.name} type={f.type ?? "text"} autoComplete={f.autoComplete} required />}</Field>)}
       {mfa && <Field label={t("Code de vérification")} hint={t("Celui de votre application d'authentification, ou un code de secours.")}><input className="field" name="code" autoComplete="one-time-code" required autoFocus /></Field>}
       <ErrorNote>{error}</ErrorNote>
       <button className="btn-primary w-full" disabled={busy}>{busy ? t("Un instant…") : submit}</button>

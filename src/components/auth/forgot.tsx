@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { ErrorNote, Field } from "@/components/ui";
+import { ErrorNote, Field, PasswordInput } from "@/components/ui";
 import { formatPhone } from "@/domain/phone";
 import { api, message } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -15,7 +15,7 @@ export function ForgotForm() {
     <form key="code" className="space-y-4" onSubmit={run(async (f) => { await api("/auth/reset", "POST", { phone: sent.phone, code: f.get("code"), password: f.get("password") }); location.assign("/connexion"); })}>
       <p role="status" className="text-sm">{t`Si un compte existe avec le ${formatPhone(sent.phone!)}, un code vient de partir par SMS.`}</p>
       <Field label={t("Code reçu par SMS")}><input className="field text-center text-lg tracking-widest" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={12} required autoFocus /></Field>
-      <Field label={t("Nouveau mot de passe")} hint={t("12 caractères au moins, avec majuscule, minuscule et chiffre.")}><input className="field" name="password" type="password" autoComplete="new-password" required /></Field>
+      <Field label={t("Nouveau mot de passe")} hint={t("12 caractères au moins, avec majuscule, minuscule et chiffre.")}><PasswordInput name="password" autoComplete="new-password" required /></Field>
       <ErrorNote>{error}</ErrorNote><button className="btn-primary w-full" disabled={busy}>{t("Enregistrer")}</button>
       <button type="button" className="text-sm text-link hover:underline" onClick={() => { setSent(null); setError(""); }}>{t("Recevoir un autre code")}</button>
     </form>);

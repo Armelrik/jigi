@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { ErrorNote, Field, Modal } from "@/components/ui";
+import { ErrorNote, Field, Modal, PasswordInput } from "@/components/ui";
 import { useApp } from "@/components/shell/context";
 import { api, message } from "@/lib/api";
 import { clearLocal } from "@/lib/local";
@@ -18,7 +18,7 @@ export function DangerZone({ className, heading }: { className: string; heading:
       }}>
         <p className="text-sm">{t("Cette action est")}{" "}<b>{t("définitive")}</b>. {what === "space" ? t("Aucune récupération ne sera possible.") : t("Vous perdrez l'accès à tous vos espaces.")}</p>
         {what === "space" && <Field label={t`Pour confirmer, saisissez « ${me.org.name} »`}><input className="field" name="name" autoComplete="off" required /></Field>}
-        <Field label={t("Mot de passe Jigi")} hint={me.org.kudi ? t("Laissez vide si vous entrez par Kudi et n'en avez pas.") : undefined}><input className="field" type="password" name="password" autoComplete="current-password" /></Field>
+        <Field label={t("Mot de passe Jigi")} hint={me.org.kudi ? t("Laissez vide si vous entrez par Kudi et n'en avez pas.") : undefined}><PasswordInput name="password" autoComplete="current-password" /></Field>
         <ErrorNote>{error}</ErrorNote><button className="btn-danger w-full" disabled={busy}>{busy ? t("Suppression…") : t("Supprimer définitivement")}</button></form></Modal>}
     </section>
   );

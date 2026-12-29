@@ -3,7 +3,7 @@ import { Check, Copy, Laptop, Smartphone } from "lucide-react";
 import { useState } from "react";
 import useSWR from "swr";
 import { renderSVG } from "uqr";
-import { ErrorNote, Field, Modal } from "@/components/ui";
+import { ErrorNote, Field, Modal, PasswordInput } from "@/components/ui";
 import { useApp } from "@/components/shell/context";
 import { api, get, message } from "@/lib/api";
 import { dayLabel, time } from "@/lib/format";
@@ -16,7 +16,7 @@ function device(agent: string | null, mobile: boolean) {
   const os = /iPhone|iPad/.test(a) ? t("iPhone ou iPad") : /Android/.test(a) ? "Android" : /Windows/.test(a) ? "Windows" : /Mac OS/.test(a) ? "Mac" : /Linux/.test(a) ? "Linux" : "";
   return os ? t`${nav} sur ${os}` : nav;
 }
-const Password = ({ label = t("Mot de passe actuel"), name = "current", fresh }: { label?: string; name?: string; fresh?: boolean }) => <Field label={label} hint={fresh ? t("12 caractères au moins, avec majuscule, minuscule et chiffre.") : undefined}><input className="field" type="password" name={name} autoComplete={fresh ? "new-password" : "current-password"} required /></Field>;
+const Password = ({ label = t("Mot de passe actuel"), name = "current", fresh }: { label?: string; name?: string; fresh?: boolean }) => <Field label={label} hint={fresh ? t("12 caractères au moins, avec majuscule, minuscule et chiffre.") : undefined}><PasswordInput name={name} autoComplete={fresh ? "new-password" : "current-password"} required /></Field>;
 
 /** Formulaire en fenêtre : garde l'erreur affichée et se ferme quand l'action réussit. */
 function Ask({ title, submit, onClose, onSubmit, children }: { title: string; submit: string; onClose: () => void; onSubmit: (f: FormData) => Promise<boolean | void>; children: React.ReactNode }) {

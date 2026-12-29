@@ -36,7 +36,7 @@ describe("texte", () => {
     expect(mentionedIds(b + b)).toEqual([id]); expect(plainText(b)).toContain("@Awa Koné voir");
     expect(messageParts(b).map((p) => p.type)).toEqual(["text", "mention", "text", "link", "text"]);
   });
-  it("noms", () => { expect(channelSlug("  Projet Été 2027 ! ")).toBe("projet-ete-2027"); expect(initials("Awa Koné")).toBe("AK"); expect(initials("Awa")).toBe("A"); });
+  it("noms", () => { expect(channelSlug("  Projet Été 2027 ! ")).toBe("projet-ete-2027"); expect(initials("Awa Koné")).toBe("AK"); expect(initials("Awa")).toBe("A"); expect(initials("Awa (direction)")).toBe("A"); expect(initials("Awa Koné, SONABEL")).toBe("AS"); expect(initials("…")).toBe("?"); });
 });
 it("ICS : heure UTC, échappement, lignes de 75 octets", () => {
   const ics = meetingIcs({ id: "x", title: "Point; équipe, été", description: "é".repeat(90), startAt: new Date("2027-01-04T10:00:00Z"), durationMin: 45, url: "https://j/r/a", canceled: false }, new Date("2027-01-01T00:00:00Z"));

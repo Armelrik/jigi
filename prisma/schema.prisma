@@ -132,6 +132,8 @@ model User {
   recoveryCodes   String[]  @default([]) @map("recovery_codes")
   /// fr ou en : écrans, e-mails et notifications.
   locale          String    @default("fr")
+  /// Personnage affiché en réunion, caméra coupée (src/domain/avatar.ts).
+  avatar          String?
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   identities  ExternalIdentity[]

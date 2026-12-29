@@ -1,5 +1,5 @@
 "use client";
-import { Users, X } from "lucide-react";
+import { Eye, EyeOff, Users, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { initials } from "@/domain/text";
 import type { PresenceStatus } from "@/lib/types";
@@ -41,6 +41,11 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 export const Field = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
   <label className="block text-sm"><span className="mb-1.5 block font-medium">{label}</span>{children}{hint && <span className="mt-1 block text-xs text-ink-muted">{hint}</span>}</label>
 );
+/** Mot de passe masqué, que la personne peut afficher pour se relire. */
+export function PasswordInput(p: Omit<React.ComponentProps<"input">, "type" | "className">) {
+  const [show, setShow] = useState(false), label = show ? t("Masquer le mot de passe") : t("Afficher le mot de passe"), Icon = show ? EyeOff : Eye;
+  return <span className="relative block"><input {...p} type={show ? "text" : "password"} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field pr-12" /><button type="button" className="absolute inset-y-0 right-0 grid w-12 place-items-center rounded-lg text-ink-muted hover:text-ink" aria-label={label} title={label} onClick={() => setShow(!show)}><Icon className="h-5 w-5" /></button></span>;
+}
 export const ErrorNote = ({ children }: { children?: React.ReactNode }) => (children ? <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">{children}</p> : null);
 export const Empty = ({ icon: Icon, title, children }: { icon: React.ComponentType<{ className?: string }>; title: string; children?: React.ReactNode }) => (
   <div className="flex flex-col items-center gap-2 px-6 py-12 text-center"><span className="grid h-12 w-12 place-items-center rounded-full bg-tint text-link"><Icon className="h-6 w-6" /></span><p className="font-semibold">{title}</p><div className="max-w-sm text-sm text-ink-muted">{children}</div></div>

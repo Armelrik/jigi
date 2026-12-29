@@ -12,7 +12,8 @@ export async function blurSupported() { try { return (await lib()).supportsBackg
 export async function createBlur(onSlow?: () => void) {
   const { BackgroundProcessor } = await lib(); let n = 0, total = 0, told = false;
   return BackgroundProcessor({
-    mode: "background-blur", blurRadius: 12, maxFps: 24, assetPaths: { tasksVisionFileSet: "/vision", modelAssetPath: "/vision/selfie_segmenter.tflite" },
+    // Fond bien flou ; contour resserré sur la personne et stable d'une image à l'autre.
+    mode: "background-blur", blurRadius: 40, alphaRange: [0.45, 0.85], temporalSmoothing: true, maxFps: 24, assetPaths: { tasksVisionFileSet: "/vision", modelAssetPath: "/vision/selfie_segmenter.tflite" },
     // Les premières images servent au démarrage du moteur : elles ne comptent pas.
     onFrameProcessed: (s) => { if (told || !onSlow || ++n <= 15) return; total += s.processingTimeMs; if (n === 15 + SAMPLE) { if (total / SAMPLE > SLOW) { told = true; onSlow(); } n = 15; total = 0; } },
   });

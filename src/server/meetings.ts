@@ -16,7 +16,7 @@ import { cancelMissed } from "./missed";
 import { emailEnabled, sendEmail } from "./email";
 import { meetingUrl } from "./env";
 import { ApiError, forbidden, notFound, rateLimit } from "./http";
-import { applyRights, closeRoom, joinToken, kick, lowerHands, mediaEnabled, openRoom, silence, stopCapture, type Rights } from "./media";
+import { applyRights, closeRoom, joinToken, kick, lowerHands, mediaEnabled, openRoom, silence, stopCapture, type Rights, rename } from "./media";
 import { pushMeeting } from "./push";
 import { memberChannel, publish } from "./realtime";
 import { closeRecordings, recordingReady } from "./recordings";
@@ -195,7 +195,7 @@ export async function roomInfo(code: string, s: AppSession | null): Promise<Room
       micsOpen: m.micsOpen, shareOpen: m.shareOpen, speakers: speakers.map((x) => x.id),
       photos: Object.fromEntries(faces.flatMap((f) => { const p = pictures.get(f.membershipId); return p ? [[f.id, p]] : []; })),
       title: m.title, org: org.name, hostName: hostUser?.user.displayName ?? "", state: m.state, startAt: m.startAt.toISOString(), kind: m.kind, audioOnly: m.audioOnly,
-      me: { memberName: member?.user.displayName ?? null, attendee: attendee?.state ?? null, isHost: host }, meetingId: host ? m.id : null, locked: m.locked, lobby: m.lobby,
+      me: { memberName: member ? attendee?.displayName ?? member.user.displayName : null, avatar: member?.user.avatar ?? null, attendee: attendee?.state ?? null, isHost: host }, meetingId: host ? m.id : null, locked: m.locked, lobby: m.lobby,
       endsAt: m.startedAt && m.state === "LIVE" ? new Date(m.startedAt.getTime() + max * 60_000).toISOString() : null,
       recording: rec && { on: rec.state === "RECORDING", video: rec.video }, canRecord: host && !!member && m.recordable && recordingReady(org), canTranscribe: host && org.aiEnabled && PLANS[org.plan].ai,
       waiting: waiting.map((w) => ({ id: w.id, name: w.displayName, guest: !w.membershipId })), mediaReady: mediaEnabled(),
@@ -223,7 +223,8 @@ export async function joinMeeting(code: string, s: AppSession | null, guestName?
     if (!host && m.state === "SCHEDULED" && tooEarly(m.startAt, new Date())) throw new ApiError(425, "too_early", "La réunion n'est pas encore ouverte. Revenez 15 minutes avant l'heure prévue.");
     // Un invité externe n'ouvre jamais la salle : il attend l'hôte.
     if (!member && m.state === "SCHEDULED" && decision === "direct") decision = "lobby";
-    const name = member?.user.displayName ?? guestName?.trim();
+    // Un nom changé pendant cette réunion y reste après une coupure.
+    const name = member ? attendee?.displayName ?? member.user.displayName : guestName?.trim();
     if (!name) throw new ApiError(422, "name", "Indiquez votre nom.");
 
     let a = attendee;
@@ -257,8 +258,7 @@ export async function joinMeeting(code: string, s: AppSession | null, guestName?
 
 async function readMessages(tx: Tx, meetingId: string, own: string | null): Promise<RoomMessage[]> {
   const rows = (await tx.meetingMessage.findMany({ where: { meetingId }, include: { attendee: true }, orderBy: { createdAt: "desc" }, take: 1000 })).reverse();
-  const ids = [...new Set(rows.flatMap((r) => r.attendee.membershipId ?? []))], names = new Map((ids.length ? await tx.membership.findMany({ where: { id: { in: ids } }, include: { user: true } }) : []).map((x) => [x.id, x.user.displayName]));
-  return rows.map((r) => ({ id: r.id, name: names.get(r.attendee.membershipId ?? "") ?? r.attendee.displayName, text: r.body, at: r.createdAt.toISOString(), own: r.attendeeId === own }));
+  return rows.map((r) => ({ id: r.id, name: r.attendee.displayName, text: r.body, at: r.createdAt.toISOString(), own: r.attendeeId === own }));
 }
 /** Seules les personnes admises lisent et écrivent, tant que la réunion est ouverte. */
 async function inRoom(tx: Tx, id: string, s: AppSession | null) {
@@ -267,6 +267,17 @@ async function inRoom(tx: Tx, id: string, s: AppSession | null) {
   return attendee;
 }
 export async function roomMessages(code: string, s: AppSession | null) { const ref = await locate(code); return withTenant(ref.tenantId, async (tx) => readMessages(tx, ref.id, (await inRoom(tx, ref.id, s)).id)); }
+/** Nouveau nom, pour cette réunion seulement : le compte ne change pas. Personne ne prend celui d'un membre présent. */
+export async function renameInRoom(code: string, s: AppSession | null, name: string) {
+  const ref = await locate(code), a = await withTenant(ref.tenantId, (tx) => inRoom(tx, ref.id, s));
+  await rateLimit(`nom:${a.id}`, 10, 1);
+  await withTenant(ref.tenantId, async (tx) => {
+    const others = await tx.attendee.findMany({ where: { meetingId: ref.id, id: { not: a.id }, membershipId: { not: null }, state: "ADMITTED" }, select: { displayName: true } }), flat = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (others.some((o) => flat(o.displayName) === flat(name))) throw new ApiError(409, "name_taken", "Une autre personne porte déjà ce nom dans la réunion.");
+    await tx.attendee.update({ where: { id: a.id }, data: { displayName: name } });
+  });
+  await rename(roomName(ref), a.id, name);
+}
 export async function sayInRoom(code: string, s: AppSession | null, p: { id: string; body: string }) {
   const ref = await locate(code), a = await withTenant(ref.tenantId, (tx) => inRoom(tx, ref.id, s));
   await rateLimit(`salle:${a.id}`, 60, 1);

@@ -56,7 +56,7 @@ export interface RecordingDto {
 export interface ReportDto { id: string; title: string; startAt: string; keptDays: number; recordings: RecordingDto[]; actions: ActionDto[] }
 export interface RoomInfo {
   title: string; org: string; hostName: string; state: MeetingDto["state"]; startAt: string; kind: MeetingDto["kind"]; audioOnly: boolean;
-  me: { memberName: string | null; attendee: "WAITING" | "ADMITTED" | "DENIED" | "REMOVED" | null; isHost: boolean };
+  me: { memberName: string | null; avatar: string | null; attendee: "WAITING" | "ADMITTED" | "DENIED" | "REMOVED" | null; isHost: boolean };
   meetingId: string | null; locked: boolean; lobby: boolean; endsAt: string | null; waiting: { id: string; name: string; guest: boolean }[]; mediaReady: boolean;
   /** Droits laissés aux participants par l'hôte, et personnes à qui il a donné la parole. */
   micsOpen: boolean; shareOpen: boolean; speakers: string[];
@@ -68,7 +68,7 @@ export interface RoomInfo {
 export interface RoomMessage { id: string; name: string; text: string; at: string; own: boolean }
 export type JoinResult = { state: "waiting" } | { state: "admitted"; url: string; token: string; attendeeId: string };
 export interface MeDto {
-  user: { id: string; name: string; email: string | null; emailVerified: boolean; phone: string | null; phoneVerified: boolean; locale: string; photo: string | null }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
+  user: { id: string; name: string; email: string | null; emailVerified: boolean; phone: string | null; phoneVerified: boolean; locale: string; photo: string | null; avatar: string | null }; membershipId: string; role: Person["role"]; title: string | null; presence: "AUTO" | "BUSY" | "DND";
   org: { id: string; name: string; plan: string; timezone: string; kudi: boolean; logo: string | null }; orgs: { id: string; name: string }[]; unread: number; mentions: number; kudiUrl: string | null; smsEnabled: boolean; filesEnabled: boolean; aiEnabled: boolean; recordingEnabled: boolean; operator: boolean;
 }
 /** L'autre personne d'une discussion privée (soi-même dans ses propres notes). */

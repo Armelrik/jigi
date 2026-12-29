@@ -1,4 +1,6 @@
 "use client";
+import { AvatarLook } from "@/components/avatar-look";
+import { AvatarPicker } from "@/components/avatar-picker";
 import { DataSettings } from "@/components/data-saver";
 import { useState } from "react";
 import useSWR from "swr";
@@ -37,7 +39,7 @@ export function SettingsScreen() {
   const section = "card space-y-4 p-5 md:p-6", h = "font-display text-lg font-bold";
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4 md:p-8"><h1 className="font-display text-2xl font-bold">{t("Paramètres")}</h1>
-      <section className={section}><h2 className={h}>{t("Mon profil")}</h2><PictureField kind="photo" path="/me/photo" has={!!me.user.photo} hint={t("Visible des membres de cet espace. Les données cachées de la photo, comme le lieu, sont retirées.")} onChange={() => { refreshMe(); void refreshPeople(); }}><Avatar name={me.user.name} photo={me.user.photo} size={72} /></PictureField><Form onSave={async (f) => { await api("/me", "PATCH", f); if (f.locale !== lang()) location.reload(); refreshMe(); }}><div className="grid gap-4 sm:grid-cols-2"><Field label={t("Nom affiché")}><input className="field" name="name" defaultValue={me.user.name} required /></Field><Field label={t("Fonction")}><input className="field" name="title" defaultValue={me.title ?? ""} maxLength={80} /></Field><Field label={t("Langue")}><select className="field" name="locale" defaultValue={lang()}>{Object.entries(LANGS).map(([v, l]) => <option key={v} value={v} lang={v}>{l}</option>)}</select></Field></div></Form></section>
+      <section className={section}><h2 className={h}>{t("Mon profil")}</h2><PictureField kind="photo" path="/me/photo" has={!!me.user.photo} hint={t("Visible des membres de cet espace. Les données cachées de la photo, comme le lieu, sont retirées.")} onChange={() => { refreshMe(); void refreshPeople(); }}><Avatar name={me.user.name} photo={me.user.photo} size={72} /></PictureField><MeetingAvatar /><Form onSave={async (f) => { await api("/me", "PATCH", f); if (f.locale !== lang()) location.reload(); refreshMe(); }}><div className="grid gap-4 sm:grid-cols-2"><Field label={t("Nom affiché")}><input className="field" name="name" defaultValue={me.user.name} required /></Field><Field label={t("Fonction")}><input className="field" name="title" defaultValue={me.title ?? ""} maxLength={80} /></Field><Field label={t("Langue")}><select className="field" name="locale" defaultValue={lang()}>{Object.entries(LANGS).map(([v, l]) => <option key={v} value={v} lang={v}>{l}</option>)}</select></Field></div></Form></section>
       <ContactSettings className={section} heading={h} />
       <SecuritySettings className={section} heading={h} />
       <NotificationSettings className={section} heading={h} />
@@ -51,4 +53,10 @@ export function SettingsScreen() {
       <DangerZone className={section} heading={h} />
     </div>
   );
+}
+
+/** Personnage affiché en réunion quand la caméra est coupée. */
+function MeetingAvatar() {
+  const { me, refreshMe } = useApp(), [open, setOpen] = useState(false), code = me.user.avatar;
+  return <div className="my-5 flex items-center gap-4">{code && <AvatarLook plain code={code} size={72} className="shrink-0" />}<div><button type="button" className="btn-soft" onClick={() => setOpen(true)}>{code ? t("Changer d'avatar") : t("Choisir un avatar")}</button><p className="mt-1.5 text-xs text-ink-muted">{t("Affiché quand votre caméra est coupée. Il s'anime quand vous parlez.")}</p></div>{open && <AvatarPicker value={code} member onClose={() => setOpen(false)} onDone={() => { setOpen(false); refreshMe(); }} />}</div>;
 }

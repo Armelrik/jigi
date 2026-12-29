@@ -56,6 +56,7 @@ export async function lowerHands(room: string) {
   const up = (await rooms(c).listParticipants(room).catch(() => [])).filter((p) => p.attributes.main);
   await Promise.all(up.map((p) => quiet(rooms(c).updateParticipant(room, p.identity, { attributes: { main: "" } }))));
 }
+export async function rename(room: string, identity: string, name: string) { const c = config(); if (c) await quiet(rooms(c).updateParticipant(room, identity, { name })); }
 export async function closeRoom(room: string) { const c = config(); if (c) await quiet(rooms(c).deleteRoom(room)); }
 
 // ── Enregistrement ──────────────────────────────────────────────────
