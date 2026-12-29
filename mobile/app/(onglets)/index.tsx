@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { Alert, RefreshControl, ScrollView, View } from "react-native";
 import type { ActionDto, MeetingDto } from "../../../src/lib/types";
 import { api } from "@/api";
+import { PendingAnnouncements } from "@/announce";
 import { ActionCard } from "@/action";
 import { startMeeting } from "@/call";
 import { MeetingCard } from "@/meeting";
@@ -17,6 +18,7 @@ export default function Home() {
       <View><T size={26} bold>{t("Bonjour")} {me?.user.name.split(" ")[0]},</T><T soft>{me?.org.name}</T></View>
       <Button title={t("Nouvelle réunion")} onPress={() => void startMeeting({ kind: "INSTANT" })} />
       <Button tone="soft" title={t("Planifier une réunion")} onPress={() => router.push("/planifier")} />
+      <PendingAnnouncements />
       <T size={18} bold style={{ marginTop: 10 }}>{t("Réunions à venir")}</T>
       {!!m.error && <Notice>{m.error}</Notice>}
       {m.data?.slice(0, 5).map((x) => <MeetingCard key={x.id} m={x} day onChange={() => void m.load()} />)}

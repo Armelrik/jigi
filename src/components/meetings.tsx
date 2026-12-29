@@ -14,6 +14,7 @@ import { WhatsApp } from "@/components/share";
 import { dayLabel, localInput, range, time } from "@/lib/format";
 import { peerId, type ActionDto, type MeetingDto, type RoomMessage } from "@/lib/types";
 import { t } from "@/lib/i18n";
+import { PendingAnnouncements } from "@/components/messages/announce";
 
 export function useInstant() {
   const router = useRouter(), [error, setError] = useState("");
@@ -132,6 +133,7 @@ export function HomeScreen() {
       <div className="grid gap-3 sm:grid-cols-3"><button className="btn-primary py-4 text-base" onClick={instant.start}><Video className="h-5 w-5" />{t("Nouvelle réunion")}</button><button className="btn border border-brand-400/50 bg-tint py-4 text-base text-link" onClick={() => setJoin(true)}><Link2 className="h-5 w-5" />{t("Rejoindre")}</button><button className="btn-soft py-4 text-base" onClick={() => setPlan(true)}><CalendarPlus className="h-5 w-5" />{t("Planifier")}</button></div>
       <ErrorNote>{instant.error}</ErrorNote>
       {alone && <div className="card flex flex-wrap items-center gap-4 p-5"><span className="grid h-11 w-11 place-items-center rounded-full bg-tint text-link"><Users className="h-5 w-5" /></span><div className="min-w-0 flex-1 basis-60"><p className="font-semibold">{t("Invitez votre équipe")}</p><p className="text-sm text-ink-muted">{t("Jigi prend vie dès que deux personnes s'y retrouvent.")}</p></div><Link className="btn-primary" href="/contacts">{t("Inviter")}</Link></div>}
+      <PendingAnnouncements />
       {due.map((d) => <Link key={d.id} href={`/daily?id=${d.id}`} className="card flex items-center gap-4 p-4 hover:bg-surface-muted"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-tint text-link"><ClipboardCheck className="h-5 w-5" /></span><span className="min-w-0 flex-1"><b className="block font-semibold">{t`Votre Daily #${d.channel} vous attend`}</b><span className="text-sm text-ink-muted">{t`Réponses : ${d.today!.answered} sur ${d.today!.members} · avant ${time(d.today!.dueAt)}`}</span></span><span className="btn-soft px-3 py-2">{t("Remplir")}</span></Link>)}
       <div className="grid items-start gap-8 lg:grid-cols-[3fr_2fr]">
         <section><div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-bold">{t("Réunions à venir")}</h2><Link href="/reunions" className="text-sm font-medium text-link hover:underline">{t("Voir tout")}</Link></div><div className="space-y-3">{next.map((m) => <MeetingCard key={m.id} m={m} onChange={() => void mutate()} />)}{meetings && !next.length && <div className="card"><Empty icon={CalendarDays} title={t("Rien de prévu")}>{t("Vos prochaines réunions apparaîtront ici.")}</Empty></div>}</div></section>

@@ -16,7 +16,7 @@ const file = (key: string) => `${key.replace(/[^\w-]/g, "_")}.json`;
 export function recall<T>(key: string): T | null { try { return JSON.parse(readFile(file(key)) ?? "null") as T | null; } catch { return null; } }
 export function keep(key: string, value: unknown, since: number) { if (since === era) writeFile(file(key), JSON.stringify(value)); }
 /** Les listes utiles sans réseau ; le reste (calendrier par mois, comptes rendus) se lit en ligne. */
-export const kept = (path: string) => /^\/(conversations|members|meetings|meetings\?scope=past|actions|daily|teams|conversations\/[\w-]+\/pins)$/.test(path);
+export const kept = (path: string) => /^\/(conversations|members|meetings|meetings\?scope=past|actions|daily|teams|announcements|conversations\/[\w-]+\/pins)$/.test(path);
 
 export const keepMe = (me: MeDto, since: number) => keep("moi", { me, at: Date.now() }, since);
 export function recallMe(): MeDto | null {

@@ -82,9 +82,9 @@ function Photo({ f }: { f: FileDto }) {
   // eslint-disable-next-line @next/next/no-img-element
   return <a href={`/api/v1/files/${f.id}`} title={t`Télécharger ${f.name} (${size(f.size)})`} className="block overflow-hidden rounded-xl border border-line"><img src={`/api/v1/files/${f.id}?apercu`} alt={f.name} loading="lazy" className="h-48 w-auto min-w-24 max-w-full bg-surface-muted object-contain" /></a>;
 }
-export const FileList = ({ files }: { files: FileDto[] }) => files.length === 0 ? null : (
+export const FileList = ({ files, onHeard }: { files: FileDto[]; /** Un vocal a été écouté jusqu'au bout. */ onHeard?: () => void }) => files.length === 0 ? null : (
   <div className="mt-1 flex max-w-[680px] flex-wrap items-start gap-2" onClick={(e) => e.stopPropagation()}>{files.map((f) => f.audio
-    ? <audio key={f.id} controls preload="none" src={`/api/v1/files/${f.id}?apercu`} aria-label={f.name} className="h-11 w-72 max-w-full" />
+    ? <audio key={f.id} onEnded={onHeard} controls preload="none" src={`/api/v1/files/${f.id}?apercu`} aria-label={f.name} className="h-11 w-72 max-w-full" />
     : f.image
     ? <Photo key={f.id} f={f} />
     : <a key={f.id} href={`/api/v1/files/${f.id}`} className="flex w-72 max-w-full items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm hover:bg-surface-muted"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-tint text-link"><FileText className="h-5 w-5" /></span><span className="min-w-0 flex-1"><b className="block truncate font-semibold">{f.name}</b><span className="text-xs text-ink-muted">{size(f.size)}</span></span><Download className="h-4 w-4 shrink-0 text-ink-muted" /></a>)}</div>

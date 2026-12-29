@@ -52,9 +52,9 @@ export function pushMessage(tenantId: string, messageId: string) {
       const members = await tx.conversationMember.findMany({ where: { conversationId: m.conversationId, membershipId: { not: m.senderId }, lastReadSeq: { lt: m.seq }, membership: { status: "ACTIVE" } }, include: { membership: true } });
       const dm = m.conversation.kind !== "CHANNEL", group = m.conversation.kind === "GROUP", call = m.kind === "CALL", code = call && m.meetingId ? (await tx.meeting.findUnique({ where: { id: m.meetingId }, select: { code: true } }))?.code : null;
       return members.flatMap(({ membership: p }) => {
-        const mentioned = m.mentions.some((x) => x.membershipId === p.id);
-        if (!wantsPush({ level: p.notify, presence: p.presence }, { kind: call ? "CALL" : "MESSAGE", dm, mentioned })) return [];
-        return [{ userId: p.userId, ttl: call ? 60 : DAY / 1000, urgent: call || dm || mentioned, payload: ({ t }) => ({ ...messagePush({ sender: m.sender.user.displayName + (group ? ` · ${m.conversation.name ?? t("Groupe")}` : ""), channel: dm ? null : m.conversation.name, body: m.body || (m.files[0] ? `${t("Fichier")} : ${m.files[0].name}` : ""), mentioned, call, preview: p.notifyPreview }, t), url: link(tenantId, code ? `/r/${code}` : `/messages/${m.conversationId}`), tag: m.conversationId }) }];
+        const mentioned = m.mentions.some((x) => x.membershipId === p.id), announce = m.kind === "ANNOUNCE";
+        if (!wantsPush({ level: p.notify, presence: p.presence }, { kind: call ? "CALL" : "MESSAGE", dm, mentioned: mentioned || announce })) return [];
+        return [{ userId: p.userId, ttl: call ? 60 : DAY / 1000, urgent: call || dm || mentioned || announce, payload: ({ t }) => ({ ...messagePush({ sender: m.sender.user.displayName + (group ? ` · ${m.conversation.name ?? t("Groupe")}` : ""), channel: dm ? null : m.conversation.name, body: m.body || (m.files[0] ? `${t("Fichier")} : ${m.files[0].name}` : ""), mentioned, announce, call, preview: p.notifyPreview }, t), url: link(tenantId, code ? `/r/${code}` : `/messages/${m.conversationId}`), tag: m.conversationId }) }];
       });
     });
     await sendPush(sends);

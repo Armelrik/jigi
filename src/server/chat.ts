@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { groupTitle, mentionedIds, plainText } from "@/domain/text";
-import type { ConversationDto, MessageDto, MessagePage, PollDto } from "@/lib/types";
+import type { AnnounceDto, ConversationDto, MessageDto, MessagePage, PendingAnnouncementDto, PollDto } from "@/lib/types";
 import type { Conversation, Prisma } from "@/generated/prisma/client";
 import type { Tx } from "./db";
 import { attachFiles, fileDto, sweepLater } from "./files";
@@ -24,6 +24,9 @@ export async function access(tx: Tx, s: AppSession, id: string) {
 export const canRemoveMembers = (s: AppSession, c: Conversation) => canManageConversation(s, c) || (c.kind === "GROUP" && (c.createdBy === s.membershipId || s.role === "OWNER" || s.role === "ADMIN"));
 export const canManageConversation = (s: AppSession, c: Conversation) => c.kind === "CHANNEL" && (c.createdBy === s.membershipId || s.role === "OWNER" || s.role === "ADMIN");
 
+/** Annonce à confirmer : les responsables, et la personne qui a créé le canal. */
+export const canAnnounce = (s: AppSession, c: Conversation) => c.kind !== "DM" && (s.role !== "MEMBER" || canManageConversation(s, c));
+
 export async function listConversations(tx: Tx, s: AppSession): Promise<ConversationDto[]> {
   const rows = await tx.conversation.findMany({
     where: { OR: [{ members: { some: { membershipId: s.membershipId } } }, { kind: "CHANNEL", visibility: "PUBLIC" }] },
@@ -40,13 +43,13 @@ export async function listConversations(tx: Tx, s: AppSession): Promise<Conversa
     const other = c.members.find((m) => m.membershipId !== s.membershipId) ?? me;
     return {
       id: c.id, kind: c.kind, name: c.kind === "DM" ? other?.membership.user.displayName ?? "Discussion" : c.kind === "GROUP" ? groupTitle(c.name, c.members.filter((m) => m !== me).map((m) => m.membership.user.displayName).sort((a, b) => a.localeCompare(b, "fr")), t("Groupe")) : c.name!, customName: c.kind === "GROUP" ? c.name : null, topic: c.topic, visibility: c.visibility, joined: !!me,
-      unread: me ? Math.max(0, c.lastSeq - me.lastReadSeq) : 0, mentions: count.get(c.id) ?? 0, memberIds: c.members.map((m) => m.membershipId), updatedAt: c.updatedAt.toISOString(), canManage: canRemoveMembers(s, c), teamId: c.teamId,
+      unread: me ? Math.max(0, c.lastSeq - me.lastReadSeq) : 0, mentions: count.get(c.id) ?? 0, memberIds: c.members.map((m) => m.membershipId), updatedAt: c.updatedAt.toISOString(), canManage: canRemoveMembers(s, c), canAnnounce: canAnnounce(s, c), teamId: c.teamId,
     };
   });
 }
 
 const include = {
-  sender: { select: { user: { select: { displayName: true } } } }, reactions: true, files: { orderBy: { position: "asc" } }, poll: { include: { options: { include: { votes: { select: { membershipId: true } } }, orderBy: { position: "asc" } } } },
+  sender: { select: { user: { select: { displayName: true } } } }, reactions: true, receipts: { select: { membershipId: true } }, files: { orderBy: { position: "asc" } }, poll: { include: { options: { include: { votes: { select: { membershipId: true } } }, orderBy: { position: "asc" } } } },
   replyTo: { include: { files: { take: 1, orderBy: { position: "asc" } }, sender: { select: { user: { select: { displayName: true } } } } } },
 } satisfies Prisma.MessageInclude;
 type Row = Prisma.MessageGetPayload<{ include: typeof include }>;
@@ -55,9 +58,15 @@ function pollDto(p: NonNullable<Row["poll"]>, me: string): PollDto {
   const mine = p.options.filter((o) => o.votes.some((v) => v.membershipId === me)).map((o) => o.id);
   return { multiple: p.multiple, anonymous: p.anonymous, closed: !!p.closedAt, mine, voters: new Set(p.options.flatMap((o) => o.votes.map((v) => v.membershipId))).size, options: p.options.map((o) => ({ id: o.id, label: o.label, votes: o.votes.length, by: p.anonymous ? null : o.votes.map((v) => v.membershipId) })) };
 }
+function announceDto(s: AppSession, r: Row, members: string[]): AnnounceDto {
+  const confirmed = r.receipts.map((x) => x.membershipId), waiting = members.filter((m) => m !== r.senderId && !confirmed.includes(m)), named = r.senderId === s.membershipId || s.role !== "MEMBER";
+  return { done: confirmed.length, total: confirmed.length + waiting.length, mine: confirmed.includes(s.membershipId), confirmed: named ? confirmed : null, waiting: named ? waiting : null };
+}
 async function toDto(tx: Tx, s: AppSession, rows: Row[]): Promise<MessageDto[]> {
   const ids = rows.flatMap((r) => (r.meetingId ? [r.meetingId] : []));
   const calls = new Map(ids.length ? (await tx.meeting.findMany({ where: { id: { in: ids } } })).map((m) => [m.id, m]) : []);
+  const told = [...new Set(rows.flatMap((r) => (r.kind === "ANNOUNCE" && !r.deletedAt ? [r.conversationId] : [])))];
+  const members = told.length ? await tx.conversationMember.findMany({ where: { conversationId: { in: told }, membership: { status: "ACTIVE" } }, select: { conversationId: true, membershipId: true, joinedAt: true } }) : [];
   return rows.map((r) => {
     const call = r.meetingId ? calls.get(r.meetingId) : undefined;
     const by = new Map<string, string[]>();
@@ -69,6 +78,7 @@ async function toDto(tx: Tx, s: AppSession, rows: Row[]): Promise<MessageDto[]> 
       reactions: r.deletedAt ? [] : [...by].map(([emoji, who]) => ({ emoji, by: who })),
       call: call ? { code: call.code, live: call.state === "LIVE" || call.state === "SCHEDULED", audioOnly: call.audioOnly } : null, files: r.deletedAt ? [] : r.files.map(fileDto),
       pinned: !!r.pinnedAt && !r.deletedAt, poll: r.poll && !r.deletedAt ? pollDto(r.poll, s.membershipId) : null,
+      announce: r.kind === "ANNOUNCE" && !r.deletedAt ? announceDto(s, r, members.filter((m) => m.conversationId === r.conversationId && m.joinedAt <= r.createdAt).map((m) => m.membershipId)) : null,
     };
   });
 }
@@ -89,8 +99,9 @@ async function notify(tx: Tx, s: AppSession, id: string, version: number) {
   publish(members.map((m) => memberChannel(s.tenantId, m.membershipId)), { tenantId: s.tenantId, type: "message.changed", entityId: id, version });
 }
 
-export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { clientId: string; body: string; replyToId?: string; meetingId?: string; fileIds?: string[]; poll?: { options: string[]; multiple: boolean; anonymous: boolean } }): Promise<MessageDto> {
-  const { member } = await access(tx, s, id);
+export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { clientId: string; body: string; replyToId?: string; meetingId?: string; fileIds?: string[]; announce?: boolean; poll?: { options: string[]; multiple: boolean; anonymous: boolean } }): Promise<MessageDto> {
+  const { conv, member } = await access(tx, s, id);
+  if (p.announce && !canAnnounce(s, conv)) throw forbidden("Seuls les responsables peuvent publier une annonce ici.");
   // Verrou de la conversation : numérotation continue et renvoi simultané sans doublon.
   await tx.$queryRaw`SELECT id FROM conversations WHERE id = ${id}::uuid FOR UPDATE`;
   const again = await tx.message.findUnique({ where: { conversationId_clientId: { conversationId: id, clientId: p.clientId } }, include });
@@ -100,7 +111,7 @@ export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { client
   }
   if (p.replyToId && !(await tx.message.findFirst({ where: { id: p.replyToId, conversationId: id } }))) throw notFound("Message d'origine");
   const c = await tx.conversation.update({ where: { id }, data: { lastSeq: { increment: 1 }, rev: { increment: 1 }, updatedAt: new Date() } });
-  const row = await tx.message.create({ data: { tenantId: s.tenantId, conversationId: id, senderId: s.membershipId, kind: p.meetingId ? "CALL" : p.poll ? "POLL" : "TEXT", body: p.body, clientId: p.clientId, seq: c.lastSeq, rev: c.rev, replyToId: p.replyToId, meetingId: p.meetingId } });
+  const row = await tx.message.create({ data: { tenantId: s.tenantId, conversationId: id, senderId: s.membershipId, kind: p.meetingId ? "CALL" : p.poll ? "POLL" : p.announce ? "ANNOUNCE" : "TEXT", body: p.body, clientId: p.clientId, seq: c.lastSeq, rev: c.rev, replyToId: p.replyToId, meetingId: p.meetingId } });
   if (member) await tx.conversationMember.update({ where: { conversationId_membershipId: { conversationId: id, membershipId: s.membershipId } }, data: { lastReadSeq: c.lastSeq } });
   else await tx.conversationMember.create({ data: { tenantId: s.tenantId, conversationId: id, membershipId: s.membershipId, lastReadSeq: c.lastSeq } });
   if (p.fileIds?.length) await attachFiles(tx, s, id, row.id, p.fileIds);
@@ -201,6 +212,27 @@ export async function closePoll(tx: Tx, s: AppSession, id: string) {
   await touch(tx, s, m.conversationId, id);
 }
 
+// ── Annonces ────────────────────────────────────────────────────────
+
+export async function confirmAnnouncement(tx: Tx, s: AppSession, id: string) {
+  const { m } = await joinedMessage(tx, s, id);
+  if (m.kind !== "ANNOUNCE") throw notFound("Annonce");
+  if (m.senderId === s.membershipId) throw forbidden("Vous êtes l'auteur de cette annonce.");
+  const { count } = await tx.announcementReceipt.createMany({ data: [{ messageId: id, membershipId: s.membershipId, tenantId: s.tenantId }], skipDuplicates: true });
+  if (count) await touch(tx, s, m.conversationId, id);
+}
+/** Annonces des 30 derniers jours que la personne n'a pas confirmées, parues depuis son arrivée dans la conversation. */
+export async function pendingAnnouncements(tx: Tx, s: AppSession): Promise<PendingAnnouncementDto[]> {
+  const rows = await tx.$queryRaw<{ id: string; conversation_id: string; body: string; created_at: Date; sender: string; kind: string; name: string | null; voice: boolean }[]>`
+    SELECT m.id, m.conversation_id, m.body, m.created_at, u.display_name AS sender, c.kind::text AS kind, c.name, EXISTS (SELECT 1 FROM files f WHERE f.message_id = m.id AND f.mime LIKE 'audio/%') AS voice
+      FROM conversation_members cm JOIN messages m ON m.conversation_id = cm.conversation_id AND m.kind = 'ANNOUNCE' AND m.deleted_at IS NULL AND m.sender_id <> cm.membership_id AND m.created_at >= cm.joined_at AND m.created_at > now() - interval '30 days'
+      JOIN conversations c ON c.id = m.conversation_id JOIN memberships ms ON ms.id = m.sender_id JOIN users u ON u.id = ms.user_id
+     WHERE cm.membership_id = ${s.membershipId}::uuid AND NOT EXISTS (SELECT 1 FROM announcement_receipts r WHERE r.message_id = m.id AND r.membership_id = cm.membership_id)
+     ORDER BY m.created_at DESC LIMIT 10`;
+  const { t } = translator(s.locale);
+  return rows.map((r) => ({ id: r.id, conversationId: r.conversation_id, where: r.kind === "CHANNEL" ? `#${r.name}` : r.name ?? t("Groupe"), sender: r.sender, excerpt: plainText(r.body).slice(0, 160), voice: r.voice, at: r.created_at.toISOString() }));
+}
+
 /** Rafraîchit la carte d'appel affichée dans la conversation. */
 export async function refreshCall(tx: Tx, tenantId: string, meetingId: string) {
   const m = await tx.message.findFirst({ where: { meetingId } });
@@ -222,7 +254,7 @@ export async function search(tx: Tx, s: AppSession, q: string) {
   const rows = await tx.$queryRaw<{ id: string; conversation_id: string; body: string; created_at: Date; sender: string; kind: string; name: string | null }[]>`
     SELECT m.id, m.conversation_id, m.body, m.created_at, u.display_name AS sender, c.kind::text AS kind, c.name
       FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN memberships ms ON ms.id = m.sender_id JOIN users u ON u.id = ms.user_id
-     WHERE m.deleted_at IS NULL AND m.kind IN ('TEXT', 'POLL')
+     WHERE m.deleted_at IS NULL AND m.kind IN ('TEXT', 'POLL', 'ANNOUNCE')
        AND (to_tsvector('simple', m.body) @@ plainto_tsquery('simple', ${q}) OR m.body ILIKE ${`%${q.replace(/[\\%_]/g, "\\$&")}%`})
        AND ((c.kind = 'CHANNEL' AND c.visibility = 'PUBLIC') OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = c.id AND cm.membership_id = ${s.membershipId}::uuid))
      ORDER BY m.created_at DESC LIMIT 20`;

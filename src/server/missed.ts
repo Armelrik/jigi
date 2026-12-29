@@ -7,14 +7,14 @@ import { translator } from "./i18n";
 import { link } from "./push";
 
 const MIN = 60_000, last = new Map<string, number>();
-interface Missed { membershipId: string; email: string; locale: string; conversationId: string; direct: boolean; grp: boolean; channel: string | null; senders: string[]; count: number; top: number }
+interface Missed { membershipId: string; email: string; locale: string; conversationId: string; direct: boolean; grp: boolean; announce: boolean; channel: string | null; senders: string[]; count: number; top: number }
 
 const quiet = (at: string, fn: () => Promise<unknown>) => after(async () => { try { await fn(); } catch (e) { console.error(JSON.stringify({ at, error: (e as Error).name })); } });
 const lock = async (tx: Tx, tenantId: string, wait: boolean) => { const key = `missed:${tenantId}`; if (wait) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`; return true; } return (await tx.$queryRaw<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${key})) AS ok`)[0]!.ok; };
-/** Mentions et messages privés non lus à signaler : pour un message précis, ou tous ceux de plus de 30 min. */
+/** Mentions, annonces et messages privés non lus à signaler : pour un message précis, ou tous ceux de plus de 30 min. */
 function find(tx: Tx, messageId: string | null) {
   return tx.$queryRaw<Missed[]>`
-    SELECT p.id AS "membershipId", u.email, u.locale, c.id AS "conversationId", c.kind <> 'CHANNEL' AS direct, c.kind = 'GROUP' AS grp, c.name AS channel,
+    SELECT p.id AS "membershipId", u.email, u.locale, c.id AS "conversationId", c.kind <> 'CHANNEL' AS direct, c.kind = 'GROUP' AS grp, bool_or(m.kind = 'ANNOUNCE') AS announce, c.name AS channel,
       array_agg(DISTINCT su.display_name) AS senders, count(*)::int AS count, max(m.seq)::int AS top
     FROM conversation_members cm
     JOIN memberships p ON p.id = cm.membership_id AND p.status = 'ACTIVE' AND p.notify_email AND p.notify <> 'NONE' AND p.presence <> 'DND'
@@ -24,7 +24,7 @@ function find(tx: Tx, messageId: string | null) {
     JOIN messages m ON m.conversation_id = c.id AND m.seq > greatest(cm.last_read_seq, cm.mailed_seq) AND m.sender_id <> p.id AND m.deleted_at IS NULL
       AND m.created_at BETWEEN now() - interval '3 days' AND now() - make_interval(mins => ${messageId ? 0 : 30}::int) AND (${messageId}::uuid IS NULL OR m.id = ${messageId}::uuid)
     JOIN memberships sp ON sp.id = m.sender_id JOIN users su ON su.id = sp.user_id
-    WHERE c.kind <> 'CHANNEL' OR EXISTS (SELECT 1 FROM mentions x WHERE x.message_id = m.id AND x.membership_id = p.id)
+    WHERE c.kind <> 'CHANNEL' OR m.kind = 'ANNOUNCE' OR EXISTS (SELECT 1 FROM mentions x WHERE x.message_id = m.id AND x.membership_id = p.id)
     GROUP BY p.id, u.email, u.locale, c.id ORDER BY max(m.created_at) DESC`;
 }
 const claim = async (tx: Tx, tenantId: string, rows: Missed[], at: Date) => {
@@ -34,7 +34,7 @@ const claim = async (tx: Tx, tenantId: string, rows: Missed[], at: Date) => {
 };
 function compose(tenantId: string, org: string, list: Missed[]) {
   const { t } = translator(list[0]!.locale), n = list.reduce((a, r) => a + r.count, 0), who = (r: Missed) => r.senders.slice(0, 3).join(", ") + (r.senders.length > 3 ? "…" : "");
-  const lines = list.slice(0, 8).map((r) => `• ${r.grp ? (r.channel ? t`${who(r)} : message dans le groupe ${r.channel}` : t`${who(r)} : message dans un groupe`) : r.direct ? t`${who(r)} vous a écrit` : t`${who(r)} vous a mentionné dans #${r.channel}`}${r.count > 1 ? ` (${r.count})` : ""}`);
+  const lines = list.slice(0, 8).map((r) => `• ${r.grp ? (r.channel ? t`${who(r)} : message dans le groupe ${r.channel}` : t`${who(r)} : message dans un groupe`) : r.direct ? t`${who(r)} vous a écrit` : r.announce ? t`${who(r)} : annonce dans #${r.channel}` : t`${who(r)} vous a mentionné dans #${r.channel}`}${r.count > 1 ? ` (${r.count})` : ""}`);
   return {
     to: list[0]!.email, subject: n > 1 ? t`${n} messages vous attendent sur Jigi` : t("Un message vous attend sur Jigi"),
     intro: [org, ...lines, ...(list.length > 8 ? ["…"] : [])].join("\n"), button: t("Ouvrir Jigi"),

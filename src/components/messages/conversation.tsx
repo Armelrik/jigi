@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, BarChart3, Check, Clock, CornerUpLeft, Hash, Info, Lock, LogOut, MessageCircle, Paperclip, Pencil, Phone, Pin, PinOff, Plus, SendHorizontal, SmilePlus, Trash2, UserPlus, Users, Video, X } from "lucide-react";
+import { ArrowLeft, BarChart3, Check, Clock, CornerUpLeft, Hash, Info, Lock, LogOut, Megaphone, MessageCircle, Paperclip, Pencil, Phone, Pin, PinOff, Plus, SendHorizontal, SmilePlus, Trash2, UserPlus, Users, Video, X } from "lucide-react";
 import { Avatar, Empty, ErrorNote, GroupIcon, Modal } from "@/components/ui";
 import { useApp, useConversations, usePeople } from "@/components/shell/context";
 import { FILES_PER_MESSAGE } from "@/domain/files";
@@ -16,6 +16,7 @@ import { NewConversation } from "./new-conversation";
 import { Pins } from "./pins";
 import { PollCard, PollDialog } from "./poll";
 import { ScheduleDialog, ScheduledBar, useScheduled } from "./scheduled";
+import { AnnounceStatus, confirmAnnouncement } from "./announce";
 import { useMessages } from "./use-messages";
 import { EmojiButton } from "@/components/emoji";
 import { t } from "@/lib/i18n";
@@ -64,7 +65,7 @@ export function Conversation({ id }: { id: string }) {
         {msgs.messages.map((m, i) => { const prev = msgs.messages[i - 1], newDay = !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt); return (
           <Fragment key={m.id}>
             {newDay && <div className="my-4 flex items-center gap-3 text-xs text-ink-muted"><span className="h-px flex-1 bg-line" /><span className="rounded-full bg-surface-muted px-3 py-1 font-medium">{dayLabel(m.createdAt)}</span><span className="h-px flex-1 bg-line" /></div>}
-            <Row m={m} me={me.membershipId} people={people} canModerate={conv?.kind === "CHANNEL" && conv.canManage} joined={!!conv?.joined} grouped={!newDay && !m.replyTo && prev?.senderId === m.senderId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000} onReply={() => setReply(m)} act={act} />
+            <Row m={m} me={me.membershipId} people={people} canModerate={conv?.kind === "CHANNEL" && conv.canManage} joined={!!conv?.joined} grouped={!newDay && !m.replyTo && !m.announce && prev?.senderId === m.senderId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000} onReply={() => setReply(m)} act={act} />
           </Fragment>); })}
         {msgs.drafts.map((d) => <div key={d.clientId} className="ml-[52px] mt-1">{d.body && <p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] opacity-70"><Body body={d.body} /></p>}{!!d.files?.length && <p className="text-sm text-ink-muted">{d.files.map((f) => f.name).join(", ")}</p>}
           <p className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">{d.error ? <><span className="text-red-700 dark:text-red-300">{d.error}</span><button className="font-semibold text-link" onClick={() => msgs.retry(d.clientId)}>{t("Réessayer")}</button><button className="font-semibold" onClick={() => msgs.discard(d.clientId)}>{t("Supprimer")}</button></> : <><Clock className="h-3 w-3" />{t("En attente d'envoi")}</>}</p></div>)}
@@ -72,7 +73,7 @@ export function Conversation({ id }: { id: string }) {
       <div className="shrink-0 border-t border-line p-3 md:px-6 md:py-4" style={{ paddingBottom: "max(.75rem, env(safe-area-inset-bottom))" }}>
         <div className="space-y-2">{msgs.error && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msgs.error}</p>}<ErrorNote>{error}</ErrorNote>{conv?.joined && <ScheduledBar id={id} act={act} onEdit={setAgain} />}
           {conv && !conv.joined ? <button className="btn-primary w-full" onClick={() => act(() => api(`/conversations/${id}/members`, "POST", {}))}>{t("Rejoindre #")}{conv.name}</button>
-            : <Composer key={id} members={members.filter((m) => m.id !== me.membershipId)} mentions={!!conv && conv.kind !== "DM"} reply={reply} onCancelReply={() => setReply(null)} conversationId={id} again={again} onAgain={() => setAgain("")} onPosted={() => { stick.current = true; void act(async () => {}); }} filesEnabled={me.filesEnabled} onSend={(b, f) => { stick.current = true; msgs.send(b, reply?.id, f); setReply(null); }} />}</div>
+            : <Composer key={id} members={members.filter((m) => m.id !== me.membershipId)} mentions={!!conv && conv.kind !== "DM"} reply={reply} onCancelReply={() => setReply(null)} conversationId={id} again={again} onAgain={() => setAgain("")} onPosted={() => { stick.current = true; void act(async () => {}); }} filesEnabled={me.filesEnabled} canAnnounce={!!conv?.canAnnounce} onSend={(b, f, n) => { stick.current = true; msgs.send(b, reply?.id, f, n); setReply(null); }} />}</div>
       </div>
     </section>
     {grouping && other && <NewConversation start={[other.id]} onClose={() => setGrouping(false)} />}
@@ -90,13 +91,15 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
       <div className="min-w-0 flex-1">
         {!grouped && <p className="mb-1 text-sm"><b className="font-semibold">{m.senderName}</b><time className="ml-2 text-xs text-ink-muted" dateTime={m.createdAt}>{time(m.createdAt)}</time></p>}
         {m.pinned && <p className="mb-1 flex items-center gap-1 text-xs text-ink-muted"><Pin className="h-3 w-3" />{t("Épinglé")}</p>}
+        {m.announce && <p className="mb-1.5 flex w-fit items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200"><Megaphone className="h-3.5 w-3.5" />{t("Annonce")}</p>}
         {m.replyTo && <p className="mb-1 truncate border-l-2 border-brand-400 pl-2 text-xs text-ink-muted"><b className="font-semibold">{m.replyTo.name}</b> {m.replyTo.excerpt}</p>}
         {m.deleted ? <p className="text-sm italic text-ink-muted">{t("Message supprimé")}</p>
           : m.call ? <div className="inline-flex items-center gap-3 rounded-2xl border border-line px-4 py-3">{m.call.audioOnly ? <Phone className="h-5 w-5 text-link" /> : <Video className="h-5 w-5 text-link" />}<span className="text-sm font-semibold">{t(m.body)}<span className="block text-xs font-normal text-ink-muted">{m.call.live ? t("En cours") : t("Terminé")}</span></span>{m.call.live && <a className="btn-primary px-3 py-2" href={`/r/${m.call.code}`}>{t("Rejoindre")}</a>}</div>
           : editing !== null ? <form className="flex max-w-[680px] gap-2" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void act(() => api(`/messages/${m.id}`, "PATCH", { body: editing })).then(() => setEditing(null)); }}><textarea className="field" rows={2} autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} aria-label={t("Modifier le message")} /><button className="icon-btn" aria-label={t("Enregistrer")}><Check className="h-5 w-5" /></button><button type="button" className="icon-btn" onClick={() => setEditing(null)} aria-label={t("Annuler")}><X className="h-5 w-5" /></button></form>
           : m.poll ? <PollCard m={m} canVote={joined} canClose={own || canModerate} names={names} act={act} />
           : m.body && <p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] leading-relaxed"><Body body={m.body} />{m.edited && <span className="ml-1 text-xs text-ink-muted">{t("(modifié)")}</span>}</p>}
-        <FileList files={m.files} />
+        <FileList files={m.files} onHeard={m.announce && !own && joined && !m.announce.mine ? () => void act(() => confirmAnnouncement(m.id)) : undefined} />
+        {m.announce && <AnnounceStatus m={m} own={own} joined={joined} names={names} act={act} />}
         {m.reactions.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{m.reactions.map((r) => <button key={r.emoji} title={names(r.by)} aria-label={`${r.emoji} ${r.by.length} : ${names(r.by)}`} aria-pressed={r.by.includes(me)} onClick={(e) => { e.stopPropagation(); void act(() => api(`/messages/${m.id}/reactions`, "POST", { emoji: r.emoji })); }} className={cn("rounded-full border px-2 py-0.5 text-xs", r.by.includes(me) ? "border-brand-400 bg-tint" : "border-line")}>{r.emoji} {r.by.length}</button>)}</div>}
       </div>
       {!m.deleted && joined && editing === null && (
@@ -112,11 +115,11 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
   );
 }
 
-function Composer({ conversationId, again, onAgain, onPosted, filesEnabled, members, mentions, reply, onCancelReply, onSend }: { conversationId: string; /** Message programmé repris pour être modifié. */ again: string; onAgain: () => void; onPosted: () => void; filesEnabled: boolean; members: Person[]; mentions: boolean; reply: MessageDto | null; onCancelReply: () => void; onSend: (b: string, files: FileDto[]) => void }) {
-  const uploads = useUploads(conversationId), picker = useRef<HTMLInputElement>(null), [over, setOver] = useState(false), ready = uploads.list.some((u) => u.file), [voice, setVoice] = useState<"" | "recording" | "sending">(""), [mic, setMic] = useState(false);
+function Composer({ conversationId, again, onAgain, onPosted, filesEnabled, members, mentions, reply, canAnnounce, onCancelReply, onSend }: { conversationId: string; /** Message programmé repris pour être modifié. */ again: string; onAgain: () => void; onPosted: () => void; filesEnabled: boolean; members: Person[]; mentions: boolean; reply: MessageDto | null; onCancelReply: () => void; canAnnounce: boolean; onSend: (b: string, files: FileDto[], announce: boolean) => void }) {
+  const uploads = useUploads(conversationId), picker = useRef<HTMLInputElement>(null), [over, setOver] = useState(false), ready = uploads.list.some((u) => u.file), [voice, setVoice] = useState<"" | "recording" | "sending">(""), [mic, setMic] = useState(false), [announce, setAnnounce] = useState(false);
   useEffect(() => setMic(canRecord()), []);
   // Le vocal part seul dès que son envoi est terminé ; en cas d'échec, « réessayer » le relance.
-  useEffect(() => { if (voice === "sending" && ready && !uploads.busy) { onSend("", uploads.take()); setVoice(""); } else if (voice === "sending" && !uploads.list.length) setVoice(""); });
+  useEffect(() => { if (voice === "sending" && ready && !uploads.busy) { onSend("", uploads.take(), announce); setAnnounce(false); setVoice(""); } else if (voice === "sending" && !uploads.list.length) setVoice(""); });
   const [v, setV] = useState(""), [at, setAt] = useState<string | null>(null), box = useRef<HTMLTextAreaElement>(null), picked = useRef(new Map<string, string>()), [menu, setMenu] = useState(false), [dialog, setDialog] = useState<"poll" | "later" | null>(null), planned = useScheduled(conversationId);
   useEffect(() => { if (again) { setV(again); onAgain(); box.current?.focus(); } }, [again, onAgain]);
   useEffect(() => { if (!menu) return; const off = (e: Event) => { if (!(e instanceof KeyboardEvent) || e.key === "Escape") setMenu(false); }; document.addEventListener("click", off); document.addEventListener("keydown", off); return () => { document.removeEventListener("click", off); document.removeEventListener("keydown", off); }; }, [menu]);
@@ -128,12 +131,13 @@ function Composer({ conversationId, again, onAgain, onPosted, filesEnabled, memb
   // Noms les plus longs d'abord : « Awa Koné » avant « Awa ».
   const text = () => [...picked.current].sort((a, b) => b[0].length - a[0].length).reduce((s, [name, id]) => s.replaceAll(`@${name}`, `@[${name}](${id})`), v.trim());
   const clear = () => { setV(""); setAt(null); picked.current.clear(); };
-  const send = () => { const body = text(); if (uploads.busy || (!body && !ready)) return; onSend(body, uploads.take()); clear(); };
+  const send = () => { const body = text(); if (uploads.busy || (!body && !ready)) return; onSend(body, uploads.take(), announce); setAnnounce(false); clear(); };
   const item = "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-surface-muted disabled:opacity-40";
   return (
     <div className={cn("relative rounded-lg", over && "ring-2 ring-brand-500")} onDragOver={(e) => { if (filesEnabled && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)} onDrop={(e) => { setOver(false); if (filesEnabled && e.dataTransfer.files.length) { e.preventDefault(); uploads.add(e.dataTransfer.files); } }}>
       {options.length > 0 && <ul className="absolute bottom-full left-0 z-20 mb-2 w-64 rounded-xl border border-line bg-surface p-1 shadow-xl">{options.map((p) => <li key={p.id}><button type="button" className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-surface-muted" onClick={() => pick(p)}><Avatar name={p.name} id={p.id} size={26} />{p.name}</button></li>)}</ul>}
       {reply && <div className="mb-2 flex items-center gap-2 rounded-lg bg-surface-muted px-3 py-1.5 text-xs"><CornerUpLeft className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 truncate">{t("Réponse à")}{" "}<b>{reply.senderName}</b> : {plainText(reply.body) || reply.files[0]?.name}</span><button onClick={onCancelReply} aria-label={t("Annuler la réponse")}><X className="h-4 w-4" /></button></div>}
+      {announce && <div className="mb-2 flex items-center gap-2 rounded-lg bg-amber-500/15 px-3 py-2 text-xs text-amber-900 dark:text-amber-100"><Megaphone className="h-4 w-4 shrink-0" /><span className="flex-1"><b>{t("Annonce")}</b>{" · "}{t("chaque membre devra confirmer. Écrivez ou enregistrez un vocal.")}</span><button type="button" onClick={() => setAnnounce(false)} aria-label={t("Annuler l'annonce")}><X className="h-4 w-4" /></button></div>}
       <UploadList uploads={uploads} />
       {dialog === "poll" && <PollDialog conversationId={conversationId} onClose={() => setDialog(null)} onDone={onPosted} />}{dialog === "later" && <ScheduleDialog conversationId={conversationId} text={text()} onClose={() => setDialog(null)} onDone={() => { clear(); void planned.mutate(); }} />}
       {voice === "recording" ? <VoiceRecorder onCancel={() => setVoice("")} onDone={(f) => { uploads.add([f]); setVoice("sending"); }} /> : <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
@@ -141,6 +145,7 @@ function Composer({ conversationId, again, onAgain, onPosted, filesEnabled, memb
         <div className="relative shrink-0"><button type="button" className="icon-btn h-[46px] w-11" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label={t("Ajouter au message")} title={t("Ajouter au message")}><Plus className="h-6 w-6" /></button>
           {menu && <div className="absolute bottom-full left-0 z-20 mb-2 w-60 rounded-xl border border-line bg-surface p-1 shadow-xl">
             {filesEnabled && <button type="button" className={item} onClick={() => picker.current?.click()} disabled={uploads.list.length >= FILES_PER_MESSAGE}><Paperclip className="h-5 w-5 text-link" />{t("Joindre un fichier")}</button>}
+            {canAnnounce && <button type="button" className={item} onClick={() => { setAnnounce(true); box.current?.focus(); }}><Megaphone className="h-5 w-5 text-link" />{t("Faire une annonce")}</button>}
             <button type="button" className={item} onClick={() => setDialog("poll")}><BarChart3 className="h-5 w-5 text-link" />{t("Créer un sondage")}</button>
             <button type="button" className={item} onClick={() => setDialog("later")}><Clock className="h-5 w-5 text-link" />{t("Programmer l'envoi")}</button>
           </div>}</div>

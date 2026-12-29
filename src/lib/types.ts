@@ -4,7 +4,7 @@ export type PresenceStatus = "online" | "busy" | "dnd" | "offline";
 export interface Person { id: string; name: string; title: string | null; role: "OWNER" | "ADMIN" | "MANAGER" | "MEMBER"; email: string | null; /** Donné aux seules personnes qui gèrent les membres. */ phone: string | null; presence: PresenceStatus; /** Image à lire sur /pictures/{id}. */ photo: string | null }
 export interface ConversationDto {
   id: string; kind: "CHANNEL" | "DM" | "GROUP"; name: string; /** Groupe : nom choisi, sinon null. */ customName: string | null; topic: string | null; visibility: "PUBLIC" | "PRIVATE"; joined: boolean;
-  unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean; teamId: string | null;
+  unread: number; mentions: number; memberIds: string[]; updatedAt: string; canManage: boolean; /** Peut y publier une annonce à confirmer. */ canAnnounce: boolean; teamId: string | null;
 }
 export interface TeamDto { id: string; name: string; description: string | null; mine: boolean; canManage: boolean; members: { id: string; name: string; lead: boolean }[] }
 export interface FileDto { id: string; name: string; size: number; image: boolean; audio: boolean }
@@ -22,11 +22,14 @@ export interface DailyRunDto {
 }
 export interface SecurityDto { hasPassword: boolean; mfa: boolean; mfaAvailable: boolean; recoveryLeft: number; sessions: { id: string; current: boolean; mobile: boolean; agent: string | null; createdAt: string; lastSeenAt: string }[] }
 export interface MessageDto {
-  id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL" | "POLL"; body: string;
+  id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL" | "POLL" | "ANNOUNCE"; body: string;
   createdAt: string; edited: boolean; deleted: boolean; replyTo: { id: string; name: string; excerpt: string } | null;
   reactions: { emoji: string; by: string[] }[]; call: { code: string; live: boolean; audioOnly: boolean } | null; files: FileDto[];
-  pinned: boolean; poll: PollDto | null;
+  pinned: boolean; poll: PollDto | null; announce: AnnounceDto | null;
 }
+/** `waiting` et `confirmed` sont null pour qui n'est ni l'auteur ni un responsable. */
+export interface AnnounceDto { done: number; total: number; mine: boolean; confirmed: string[] | null; waiting: string[] | null }
+export interface PendingAnnouncementDto { id: string; conversationId: string; where: string; sender: string; excerpt: string; voice: boolean; at: string }
 /** `by` est null quand le sondage est anonyme. */
 export interface PollDto { multiple: boolean; anonymous: boolean; closed: boolean; voters: number; mine: string[]; options: { id: string; label: string; votes: number; by: string[] | null }[] }
 export interface ScheduledDto { id: string; body: string; sendAt: string; failed: boolean }

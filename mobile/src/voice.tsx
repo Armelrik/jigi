@@ -51,8 +51,9 @@ export function VoiceRecorder({ onDone, onCancel, label = t("Envoyer le message 
 }
 
 /** Rien n'est téléchargé avant l'appui sur lecture ; l'adresse signée, courte, est redemandée à chaque écoute. */
-export function VoicePlayer({ file }: { file: FileDto }) {
-  const player = useAudioPlayer(null), st = useAudioPlayerStatus(player), [error, setError] = useState(""), [busy, setBusy] = useState(false), loaded = useRef(0);
+export function VoicePlayer({ file, onHeard }: { file: FileDto; onHeard?: () => void }) {
+  const player = useAudioPlayer(null), st = useAudioPlayerStatus(player), [error, setError] = useState(""), [busy, setBusy] = useState(false), loaded = useRef(0), heard = useRef(onHeard); heard.current = onHeard;
+  useEffect(() => { if (st.didJustFinish) heard.current?.(); }, [st.didJustFinish]);
   const toggle = async () => {
     if (st.playing) return player.pause();
     setError("");

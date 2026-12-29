@@ -76,6 +76,7 @@ enum MessageKind {
   TEXT
   CALL
   POLL
+  ANNOUNCE
 }
 
 enum MeetingKind {
@@ -391,6 +392,7 @@ model Message {
   pinnedAt       DateTime?    @map("pinned_at") @db.Timestamptz
   pinnedBy       String?      @map("pinned_by") @db.Uuid
   poll           Poll?
+  receipts       AnnouncementReceipt[]
 
   @@unique([tenantId, id])
   @@unique([conversationId, clientId])
@@ -438,6 +440,19 @@ model PollVote {
   @@id([optionId, membershipId])
   @@index([tenantId, membershipId])
   @@map("poll_votes")
+}
+
+/// Confirmation d'une annonce par un membre.
+model AnnouncementReceipt {
+  messageId    String   @map("message_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  at           DateTime @default(now()) @db.Timestamptz
+  message      Message  @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([messageId, membershipId])
+  @@index([tenantId, membershipId])
+  @@map("announcement_receipts")
 }
 
 /// Message écrit à l'avance ; il devient un message ordinaire à l'heure choisie.

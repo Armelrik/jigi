@@ -7,6 +7,7 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { Ionicons } from "@expo/vector-icons";
 import type { ConversationDto, FileDto, MessageDto, MessagePage, Person } from "../../../src/lib/types";
 import { RequestError, api } from "@/api";
+import { AnnounceStatus, confirmAnnouncement } from "@/announce";
 import { useAttachments } from "@/attach";
 import { openRoom, startMeeting } from "@/call";
 import { dayLabel, plain, time } from "@/format";
@@ -29,7 +30,7 @@ export default function Conversation() {
   const { id, name, channel } = useLocalSearchParams<{ id: string; name: string; channel?: string }>(), { me } = useSession(), c = useColors(), inset = useSafeAreaInsets(), router = useRouter(), header = useHeaderHeight(), att = useAttachments(id);
   const [saved] = useState(() => recallThread(id)), [items, setItems] = useState<Map<string, MessageDto>>(() => new Map(saved?.messages.map((x) => [x.id, x]))), [drafts, setDrafts] = useState<Draft[]>(() => outbox().filter((d) => d.conversationId === id)), [text, setText] = useState(""), [error, setError] = useState(""), [more, setMore] = useState(false), [fresh, setFresh] = useState(false), [voice, setVoice] = useState<"" | "recording" | "sending">("");
   const { data: convs } = usePoll<ConversationDto[]>("/conversations", 60_000), { data: people = [] } = usePoll<Person[]>("/members", 120_000), conv = convs?.find((x) => x.id === id), joined = conv?.joined ?? true;
-  const [plus, setPlus] = useState(false), [menu, setMenu] = useState<MessageDto | null>(null);
+  const [plus, setPlus] = useState(false), [announce, setAnnounce] = useState(false), [menu, setMenu] = useState<MessageDto | null>(null);
   usePlanned(id, () => setText(""));
   const rev = useRef<number | null>(null), pulling = useRef(false), sending = useRef(false), read = useRef(0);
   const merge = (list: MessageDto[]) => setItems((old) => { const n = new Map(old); let any = false; for (const x of list) { const o = n.get(x.id); if (!o || o.rev <= x.rev) { n.set(x.id, x); any = true; } } return any ? n : old; });
@@ -60,7 +61,7 @@ export default function Conversation() {
     try {
       for (let d = outbox().find((x) => x.conversationId === id && !x.error); d; d = outbox().find((x) => x.conversationId === id && !x.error)) {
         const cur = d;
-        try { const m = await api<MessageDto>(`/conversations/${id}/messages`, "POST", { clientId: cur.clientId, body: cur.body, fileIds: cur.files?.map((f) => f.id) }); merge([m]); saveOutbox(outbox().filter((x) => x.clientId !== cur.clientId)); }
+        try { const m = await api<MessageDto>(`/conversations/${id}/messages`, "POST", { clientId: cur.clientId, body: cur.body, fileIds: cur.files?.map((f) => f.id), announce: cur.announce }); merge([m]); saveOutbox(outbox().filter((x) => x.clientId !== cur.clientId)); }
         catch (e) { const s = e instanceof RequestError ? e.status : 0; if (s === 0 || s === 401 || s === 429 || s >= 500) break; saveOutbox(outbox().map((x) => (x.clientId === cur.clientId ? { ...x, error: (e as Error).message } : x))); }
       }
     } finally { sending.current = false; sync(); }
@@ -74,7 +75,7 @@ export default function Conversation() {
   const names = (ids: string[]) => ids.map((x) => (x === me?.membershipId ? t("Vous") : people.find((y) => y.id === x)?.name)).filter(Boolean).join(", ");
   const react = (m: MessageDto, emoji: string) => { setMenu(null); void act(() => api(`/messages/${m.id}/reactions`, "POST", { emoji })); };
   const ready = !att.busy && (!!text.trim() || att.list.some((x) => x.file));
-  const send = () => { const body = text.trim(); if (!ready) return; saveOutbox([...outbox(), { clientId: randomUUID(), conversationId: id, body, at: new Date().toISOString(), files: att.take() }]); setText(""); sync(); void flush(); };
+  const send = () => { const body = text.trim(); if (!ready) return; saveOutbox([...outbox(), { clientId: randomUUID(), conversationId: id, body, at: new Date().toISOString(), files: att.take(), announce }]); setText(""); setAnnounce(false); sync(); void flush(); };
   // Le vocal part seul une fois envoyé au stockage ; en cas d'échec, « réessayer » le relance.
   useEffect(() => { if (voice !== "sending") return; if (!att.list.length) setVoice(""); else if (ready) { setVoice(""); send(); } });
   const sorted = [...items.values()].sort((a, b) => b.seq - a.seq), known = new Set(sorted.map((x) => x.clientId));
@@ -89,7 +90,7 @@ export default function Conversation() {
       {!!error && <Notice>{error}</Notice>}
       <Pins id={id} joined={joined} act={act} mark={sorted.filter((m) => m.pinned).map((m) => m.id).join()} />
       <FlatList inverted data={rows} keyExtractor={(r) => r.key} onEndReached={() => void older()} contentContainerStyle={{ padding: 14, gap: 4 }} keyboardShouldPersistTaps="handled" renderItem={({ item: r, index }) => {
-        const prev = rows[index + 1], newDay = !prev || dayLabel(prev.at) !== dayLabel(r.at), head = newDay || prev.name !== r.name;
+        const prev = rows[index + 1], newDay = !prev || dayLabel(prev.at) !== dayLabel(r.at), head = newDay || prev.name !== r.name || !!r.m?.announce;
         return (
           <View>
             {newDay && <T soft size={12} style={{ textAlign: "center", marginVertical: 12 }}>{dayLabel(r.at)}</T>}
@@ -98,11 +99,13 @@ export default function Conversation() {
               <View style={{ flex: 1, alignItems: "flex-start" }}>
                 {head && <T size={13} bold style={{ marginBottom: 3 }}>{r.name} <T soft size={12}>{time(r.at)}</T></T>}
                 {r.m?.pinned && <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 3 }}><Ionicons name="pin" size={12} color={c.soft} /><T soft size={12}>{t("Épinglé")}</T></View>}
+                {r.m?.announce && <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}><Ionicons name="megaphone" size={15} color={BRAND} /><T size={13} bold style={{ color: c.link }}>{t("Annonce")}</T></View>}
                 {r.m?.poll && !r.m.deleted ? <Pressable onLongPress={() => setMenu(r.m!)} style={{ alignSelf: "stretch" }}><PollCard m={r.m} canVote={joined} canClose={r.own || (conv?.kind === "CHANNEL" && conv.canManage)} names={names} act={act} /></Pressable> :
                 <Pressable disabled={!r.m || r.m.deleted || !joined} onLongPress={() => setMenu(r.m!)} accessibilityHint={r.m && !r.m.deleted ? t("Appui long pour réagir ou épingler") : undefined} style={{ backgroundColor: r.own ? c.tint : c.surface, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, opacity: r.draft ? 0.65 : 1, maxWidth: "96%" }}>
                   {!r.body && r.files.length && !r.m?.deleted ? null : r.m?.kind === "CALL" ? <View style={{ gap: 8 }}><T>{r.m.call?.live ? t("Appel en cours") : t("Appel terminé")}</T>{r.m.call?.live && <Button title={t("Rejoindre")} onPress={() => void openRoom(r.m!.call!.code)} />}</View> : <T soft={r.m?.deleted}>{r.m?.deleted ? t("Message supprimé") : plain(r.body)}{r.m?.edited && !r.m.deleted ? <T soft size={11}>{` ${t("(modifié)")}`}</T> : null}</T>}
-                  {r.files.map((f) => f.audio ? <VoicePlayer key={f.id} file={f} /> : <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={t`Ouvrir ${f.name}`} onPress={() => void api<{ url: string }>(`/files/${f.id}`).then((x) => Linking.openURL(x.url)).catch((e: Error) => setError(e.message))} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}><Ionicons name={f.image ? "image-outline" : "document-outline"} size={20} color={BRAND} /><T>{f.name} ({size(f.size)})</T></Pressable>)}
+                  {r.files.map((f) => f.audio ? <VoicePlayer key={f.id} file={f} onHeard={r.m?.announce && !r.own && joined && !r.m.announce.mine ? () => void act(() => confirmAnnouncement(r.m!.id)) : undefined} /> : <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={t`Ouvrir ${f.name}`} onPress={() => void api<{ url: string }>(`/files/${f.id}`).then((x) => Linking.openURL(x.url)).catch((e: Error) => setError(e.message))} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }}><Ionicons name={f.image ? "image-outline" : "document-outline"} size={20} color={BRAND} /><T>{f.name} ({size(f.size)})</T></Pressable>)}
                 </Pressable>}
+                {r.m?.announce && <AnnounceStatus m={r.m} own={r.own} joined={joined} names={names} act={act} />}
                 {!!r.m?.reactions.length && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>{r.m.reactions.map((x) => { const on = !!me && x.by.includes(me.membershipId); return <Pressable key={x.emoji} accessibilityRole="button" accessibilityLabel={`${x.emoji} ${x.by.length} : ${names(x.by)}`} hitSlop={6} disabled={!joined} onPress={() => react(r.m!, x.emoji)} style={{ borderWidth: 1, borderColor: on ? BRAND : c.line, backgroundColor: on ? c.tint : c.surface, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 3 }}><T size={13}>{x.emoji} {x.by.length}</T></Pressable>; })}</View>}
                 {r.draft && <T size={12} soft onPress={r.draft.error ? () => { saveOutbox(outbox().filter((x) => x.clientId !== r.draft!.clientId)); setText(r.draft!.body); sync(); } : undefined}>{r.draft.error ? `${r.draft.error} ${t("Touchez pour corriger.")}` : t("En attente d'envoi")}</T>}
               </View>
@@ -111,6 +114,7 @@ export default function Conversation() {
         );
       }} />
       {joined && <ScheduledBar id={id} act={act} onEdit={setText} />}
+      {announce && <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: c.tint }}><Ionicons name="megaphone" size={18} color={BRAND} /><T size={13} style={{ flex: 1 }}><T size={13} bold>{t("Annonce")}</T>{" · "}{t("chaque membre devra confirmer. Écrivez ou enregistrez un vocal.")}</T><Pressable accessibilityRole="button" accessibilityLabel={t("Annuler l'annonce")} hitSlop={12} onPress={() => setAnnounce(false)}><Ionicons name="close" size={20} color={c.soft} /></Pressable></View>}
       {att.list.length > 0 && <View style={{ backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.line, paddingHorizontal: 12, paddingTop: 8, gap: 6 }}>{att.list.map((x) => (
         <View key={x.key} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><Ionicons name="document-outline" size={20} color={BRAND} /><View style={{ flex: 1 }}><T size={14} numberOfLines={1}>{x.name}</T><T soft size={12}>{x.error ?? (x.file ? size(x.file.size) : t`Envoi… ${Math.round(x.progress * 100)} %`)}</T></View>
           {x.error && <Pressable accessibilityRole="button" accessibilityLabel={t`Réessayer ${x.name}`} hitSlop={10} onPress={() => att.retry(x)}><Ionicons name="refresh" size={22} color={BRAND} /></Pressable>}
@@ -125,6 +129,7 @@ export default function Conversation() {
       </View>
       <Sheet title={t("Ajouter au message")} open={plus} onClose={() => setPlus(false)}>
         {me?.filesEnabled && <SheetRow icon="attach" label={t("Joindre un fichier")} onPress={() => { setPlus(false); void att.pick().catch(() => setError(t("Impossible d'ouvrir vos fichiers."))); }} />}
+        {conv?.canAnnounce && <SheetRow icon="megaphone-outline" label={t("Faire une annonce")} onPress={() => { setPlus(false); setAnnounce(true); }} />}
         <SheetRow icon="stats-chart-outline" label={t("Créer un sondage")} onPress={() => { setPlus(false); router.push({ pathname: "/sondage", params: { id } }); }} />
         <SheetRow icon="time-outline" label={t("Programmer l'envoi")} onPress={() => { setPlus(false); router.push({ pathname: "/programmer", params: { id, texte: text } }); }} />
       </Sheet>
