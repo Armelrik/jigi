@@ -22,6 +22,7 @@ jobs:
       - run: psql -h localhost -U postgres -f scripts/dev-roles.sql
         env: { PGPASSWORD: postgres }
       - run: pnpm db:deploy
+      - run: shellcheck -S warning infra/visio/installer.sh
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

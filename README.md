@@ -55,6 +55,8 @@ pnpm db:deploy
 pnpm dev
 ```
 
+Pour héberger soi-même le serveur d'appels sur un VPS : [infra/visio](infra/visio/README.md).
+
 Le webhook LiveKit doit viser `/api/v1/webhooks/livekit` : il mesure les minutes consommées. Sans lui, les appels fonctionnent mais les quotas restent à zéro.
 
 L'enregistrement utilise le service Egress de LiveKit : il dépose les fichiers directement dans le stockage S3, dont il reçoit les accès à chaque capture. Un enregistrement vidéo lance deux captures, l'image et le son seul, ce dernier servant à la transcription. La transcription avance par morceaux de dix minutes et reprend là où elle s'était arrêtée si le fournisseur limite le débit.
