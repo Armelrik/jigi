@@ -22,11 +22,14 @@ export interface DailyRunDto {
 }
 export interface SecurityDto { hasPassword: boolean; mfa: boolean; mfaAvailable: boolean; recoveryLeft: number; sessions: { id: string; current: boolean; mobile: boolean; agent: string | null; createdAt: string; lastSeenAt: string }[] }
 export interface MessageDto {
-  id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL" | "POLL" | "ANNOUNCE"; body: string;
+  id: string; clientId: string; seq: number; rev: number; senderId: string; senderName: string; kind: "TEXT" | "CALL" | "POLL" | "ANNOUNCE" | "REPORT"; body: string;
   createdAt: string; edited: boolean; deleted: boolean; replyTo: { id: string; name: string; excerpt: string } | null;
   reactions: { emoji: string; by: string[] }[]; call: { code: string; live: boolean; audioOnly: boolean } | null; files: FileDto[];
-  pinned: boolean; poll: PollDto | null; announce: AnnounceDto | null;
+  pinned: boolean; poll: PollDto | null; announce: AnnounceDto | null; report: ReportInfoDto | null;
 }
+export interface ReportInfoDto { siteId: string; site: string; problem: boolean; at: string; position: { latitude: number; longitude: number; accuracy: number | null } | null }
+export interface FieldReportDto { id: string; conversationId: string; where: string; senderId: string; sender: string; body: string; sentAt: string; files: FileDto[]; report: ReportInfoDto }
+export interface SiteDto { id: string; name: string; conversationId: string; where: string; joined: boolean; archived: boolean; canManage: boolean }
 /** `waiting` et `confirmed` sont null pour qui n'est ni l'auteur ni un responsable. */
 export interface AnnounceDto { done: number; total: number; mine: boolean; confirmed: string[] | null; waiting: string[] | null }
 export interface PendingAnnouncementDto { id: string; conversationId: string; where: string; sender: string; excerpt: string; voice: boolean; at: string }

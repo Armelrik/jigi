@@ -47,14 +47,14 @@ export const link = (tenantId: string, to: string) => `/ouvrir?espace=${tenantId
 export function pushMessage(tenantId: string, messageId: string) {
   later(async () => {
     const sends = await withTenant(tenantId, async (tx): Promise<Send[]> => {
-      const m = await tx.message.findUnique({ where: { id: messageId }, include: { sender: { include: { user: true } }, mentions: true, conversation: true, files: { orderBy: { position: "asc" }, take: 1 } } });
+      const m = await tx.message.findUnique({ where: { id: messageId }, include: { sender: { include: { user: true } }, mentions: true, report: true, conversation: true, files: { orderBy: { position: "asc" }, take: 1 } } });
       if (!m || m.deletedAt) return [];
       const members = await tx.conversationMember.findMany({ where: { conversationId: m.conversationId, membershipId: { not: m.senderId }, lastReadSeq: { lt: m.seq }, membership: { status: "ACTIVE" } }, include: { membership: true } });
       const dm = m.conversation.kind !== "CHANNEL", group = m.conversation.kind === "GROUP", call = m.kind === "CALL", code = call && m.meetingId ? (await tx.meeting.findUnique({ where: { id: m.meetingId }, select: { code: true } }))?.code : null;
       return members.flatMap(({ membership: p }) => {
-        const mentioned = m.mentions.some((x) => x.membershipId === p.id), announce = m.kind === "ANNOUNCE";
-        if (!wantsPush({ level: p.notify, presence: p.presence }, { kind: call ? "CALL" : "MESSAGE", dm, mentioned: mentioned || announce })) return [];
-        return [{ userId: p.userId, ttl: call ? 60 : DAY / 1000, urgent: call || dm || mentioned || announce, payload: ({ t }) => ({ ...messagePush({ sender: m.sender.user.displayName + (group ? ` · ${m.conversation.name ?? t("Groupe")}` : ""), channel: dm ? null : m.conversation.name, body: m.body || (m.files[0] ? `${t("Fichier")} : ${m.files[0].name}` : ""), mentioned, announce, call, preview: p.notifyPreview }, t), url: link(tenantId, code ? `/r/${code}` : `/messages/${m.conversationId}`), tag: m.conversationId }) }];
+        const mentioned = m.mentions.some((x) => x.membershipId === p.id), label = m.kind === "ANNOUNCE" ? "Annonce à confirmer" : m.report?.problem ? "Problème signalé sur un site" : undefined;
+        if (!wantsPush({ level: p.notify, presence: p.presence }, { kind: call ? "CALL" : "MESSAGE", dm, mentioned: mentioned || !!label })) return [];
+        return [{ userId: p.userId, ttl: call ? 60 : DAY / 1000, urgent: call || dm || mentioned || !!label, payload: ({ t }) => ({ ...messagePush({ sender: m.sender.user.displayName + (group ? ` · ${m.conversation.name ?? t("Groupe")}` : ""), channel: dm ? null : m.conversation.name, body: m.body || (m.files[0] ? `${t("Fichier")} : ${m.files[0].name}` : ""), mentioned, label, call, preview: p.notifyPreview }, t), url: link(tenantId, code ? `/r/${code}` : `/messages/${m.conversationId}`), tag: m.conversationId }) }];
       });
     });
     await sendPush(sends);

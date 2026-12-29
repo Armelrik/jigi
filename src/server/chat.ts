@@ -1,7 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { groupTitle, mentionedIds, plainText } from "@/domain/text";
-import type { AnnounceDto, ConversationDto, MessageDto, MessagePage, PendingAnnouncementDto, PollDto } from "@/lib/types";
+import type { Position } from "@/domain/report";
+import type { AnnounceDto, ConversationDto, MessageDto, MessagePage, PendingAnnouncementDto, PollDto, ReportInfoDto } from "@/lib/types";
 import type { Conversation, Prisma } from "@/generated/prisma/client";
 import type { Tx } from "./db";
 import { attachFiles, fileDto, sweepLater } from "./files";
@@ -49,7 +50,7 @@ export async function listConversations(tx: Tx, s: AppSession): Promise<Conversa
 }
 
 const include = {
-  sender: { select: { user: { select: { displayName: true } } } }, reactions: true, receipts: { select: { membershipId: true } }, files: { orderBy: { position: "asc" } }, poll: { include: { options: { include: { votes: { select: { membershipId: true } } }, orderBy: { position: "asc" } } } },
+  sender: { select: { user: { select: { displayName: true } } } }, reactions: true, receipts: { select: { membershipId: true } }, report: { include: { site: { select: { name: true } } } }, files: { orderBy: { position: "asc" } }, poll: { include: { options: { include: { votes: { select: { membershipId: true } } }, orderBy: { position: "asc" } } } },
   replyTo: { include: { files: { take: 1, orderBy: { position: "asc" } }, sender: { select: { user: { select: { displayName: true } } } } } },
 } satisfies Prisma.MessageInclude;
 type Row = Prisma.MessageGetPayload<{ include: typeof include }>;
@@ -58,6 +59,7 @@ function pollDto(p: NonNullable<Row["poll"]>, me: string): PollDto {
   const mine = p.options.filter((o) => o.votes.some((v) => v.membershipId === me)).map((o) => o.id);
   return { multiple: p.multiple, anonymous: p.anonymous, closed: !!p.closedAt, mine, voters: new Set(p.options.flatMap((o) => o.votes.map((v) => v.membershipId))).size, options: p.options.map((o) => ({ id: o.id, label: o.label, votes: o.votes.length, by: p.anonymous ? null : o.votes.map((v) => v.membershipId) })) };
 }
+export const reportDto = (r: Prisma.FieldReportGetPayload<{ include: { site: { select: { name: true } } } }>): ReportInfoDto => ({ siteId: r.siteId, site: r.site.name, problem: r.problem, at: r.takenAt.toISOString(), position: r.latitude === null || r.longitude === null ? null : { latitude: r.latitude, longitude: r.longitude, accuracy: r.accuracy } });
 function announceDto(s: AppSession, r: Row, members: string[]): AnnounceDto {
   const confirmed = r.receipts.map((x) => x.membershipId), waiting = members.filter((m) => m !== r.senderId && !confirmed.includes(m)), named = r.senderId === s.membershipId || s.role !== "MEMBER";
   return { done: confirmed.length, total: confirmed.length + waiting.length, mine: confirmed.includes(s.membershipId), confirmed: named ? confirmed : null, waiting: named ? waiting : null };
@@ -79,6 +81,7 @@ async function toDto(tx: Tx, s: AppSession, rows: Row[]): Promise<MessageDto[]> 
       call: call ? { code: call.code, live: call.state === "LIVE" || call.state === "SCHEDULED", audioOnly: call.audioOnly } : null, files: r.deletedAt ? [] : r.files.map(fileDto),
       pinned: !!r.pinnedAt && !r.deletedAt, poll: r.poll && !r.deletedAt ? pollDto(r.poll, s.membershipId) : null,
       announce: r.kind === "ANNOUNCE" && !r.deletedAt ? announceDto(s, r, members.filter((m) => m.conversationId === r.conversationId && m.joinedAt <= r.createdAt).map((m) => m.membershipId)) : null,
+      report: r.report && !r.deletedAt ? reportDto(r.report) : null,
     };
   });
 }
@@ -99,7 +102,7 @@ async function notify(tx: Tx, s: AppSession, id: string, version: number) {
   publish(members.map((m) => memberChannel(s.tenantId, m.membershipId)), { tenantId: s.tenantId, type: "message.changed", entityId: id, version });
 }
 
-export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { clientId: string; body: string; replyToId?: string; meetingId?: string; fileIds?: string[]; announce?: boolean; poll?: { options: string[]; multiple: boolean; anonymous: boolean } }): Promise<MessageDto> {
+export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { clientId: string; body: string; replyToId?: string; meetingId?: string; fileIds?: string[]; announce?: boolean; report?: { siteId: string; problem: boolean; takenAt: Date; position: Position | null }; poll?: { options: string[]; multiple: boolean; anonymous: boolean } }): Promise<MessageDto> {
   const { conv, member } = await access(tx, s, id);
   if (p.announce && !canAnnounce(s, conv)) throw forbidden("Seuls les responsables peuvent publier une annonce ici.");
   // Verrou de la conversation : numérotation continue et renvoi simultané sans doublon.
@@ -111,10 +114,11 @@ export async function sendMessage(tx: Tx, s: AppSession, id: string, p: { client
   }
   if (p.replyToId && !(await tx.message.findFirst({ where: { id: p.replyToId, conversationId: id } }))) throw notFound("Message d'origine");
   const c = await tx.conversation.update({ where: { id }, data: { lastSeq: { increment: 1 }, rev: { increment: 1 }, updatedAt: new Date() } });
-  const row = await tx.message.create({ data: { tenantId: s.tenantId, conversationId: id, senderId: s.membershipId, kind: p.meetingId ? "CALL" : p.poll ? "POLL" : p.announce ? "ANNOUNCE" : "TEXT", body: p.body, clientId: p.clientId, seq: c.lastSeq, rev: c.rev, replyToId: p.replyToId, meetingId: p.meetingId } });
+  const row = await tx.message.create({ data: { tenantId: s.tenantId, conversationId: id, senderId: s.membershipId, kind: p.meetingId ? "CALL" : p.poll ? "POLL" : p.announce ? "ANNOUNCE" : p.report ? "REPORT" : "TEXT", body: p.body, clientId: p.clientId, seq: c.lastSeq, rev: c.rev, replyToId: p.replyToId, meetingId: p.meetingId } });
   if (member) await tx.conversationMember.update({ where: { conversationId_membershipId: { conversationId: id, membershipId: s.membershipId } }, data: { lastReadSeq: c.lastSeq } });
   else await tx.conversationMember.create({ data: { tenantId: s.tenantId, conversationId: id, membershipId: s.membershipId, lastReadSeq: c.lastSeq } });
   if (p.fileIds?.length) await attachFiles(tx, s, id, row.id, p.fileIds);
+  if (p.report) await tx.fieldReport.create({ data: { messageId: row.id, tenantId: s.tenantId, siteId: p.report.siteId, problem: p.report.problem, takenAt: p.report.takenAt, ...p.report.position } });
   if (p.poll) {
     await tx.poll.create({ data: { messageId: row.id, tenantId: s.tenantId, multiple: p.poll.multiple, anonymous: p.poll.anonymous } });
     await tx.pollOption.createMany({ data: p.poll.options.map((label, position) => ({ tenantId: s.tenantId, messageId: row.id, position, label })) });
@@ -155,6 +159,7 @@ export async function deleteMessage(tx: Tx, s: AppSession, id: string) {
   if (m.senderId !== s.membershipId && !canManageConversation(s, conv)) throw forbidden("Vous ne pouvez supprimer que vos messages.");
   await touch(tx, s, m.conversationId, id, { body: "", deletedAt: new Date(), pinnedAt: null, pinnedBy: null });
   if (m.kind === "POLL") await tx.poll.deleteMany({ where: { messageId: id } });
+  if (m.kind === "REPORT") await tx.fieldReport.deleteMany({ where: { messageId: id } });
   cancelMissedMessage(s.tenantId, m.conversationId, m.seq);
   if ((await tx.file.updateMany({ where: { messageId: id }, data: { state: "TRASH" } })).count) sweepLater(s.tenantId);
   return m.senderId !== s.membershipId;
@@ -254,7 +259,7 @@ export async function search(tx: Tx, s: AppSession, q: string) {
   const rows = await tx.$queryRaw<{ id: string; conversation_id: string; body: string; created_at: Date; sender: string; kind: string; name: string | null }[]>`
     SELECT m.id, m.conversation_id, m.body, m.created_at, u.display_name AS sender, c.kind::text AS kind, c.name
       FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN memberships ms ON ms.id = m.sender_id JOIN users u ON u.id = ms.user_id
-     WHERE m.deleted_at IS NULL AND m.kind IN ('TEXT', 'POLL', 'ANNOUNCE')
+     WHERE m.deleted_at IS NULL AND m.kind IN ('TEXT', 'POLL', 'ANNOUNCE', 'REPORT')
        AND (to_tsvector('simple', m.body) @@ plainto_tsquery('simple', ${q}) OR m.body ILIKE ${`%${q.replace(/[\\%_]/g, "\\$&")}%`})
        AND ((c.kind = 'CHANNEL' AND c.visibility = 'PUBLIC') OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = c.id AND cm.membership_id = ${s.membershipId}::uuid))
      ORDER BY m.created_at DESC LIMIT 20`;

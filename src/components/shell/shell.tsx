@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Bell, Briefcase, CalendarDays, Check, ChevronDown, ClipboardCheck, ExternalLink, FolderOpen, Hash, Home, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Phone, Search, Settings, Sun, Users, UsersRound, Video, X } from "lucide-react";
+import { Bell, Briefcase, CalendarDays, Check, ChevronDown, ClipboardCheck, ExternalLink, FolderOpen, HardHat, Hash, Home, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Phone, Search, Settings, Sun, Users, UsersRound, Video, X } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { Avatar, Badge, GroupIcon, OrgLogo, PRESENCE } from "@/components/ui";
 import { ROLE_LABEL } from "@/domain/roles";
@@ -19,7 +19,7 @@ import { formatPhone } from "@/domain/phone";
 const NAV = [
   { href: "/", label: "Accueil", icon: Home }, { href: "/messages", label: "Messages", icon: MessageCircle }, { href: "/reunions", label: "Réunions", icon: Video },
   { href: "/equipes", label: "Équipes", icon: UsersRound }, { href: "/agenda", label: "Agenda", icon: CalendarDays }, { href: "/daily", label: "Daily", icon: ClipboardCheck }, { href: "/documents", label: "Documents", icon: FolderOpen },
-  { href: "/contacts", label: "Contacts", icon: Users }, { href: "/parametres", label: "Paramètres", icon: Settings },
+  { href: "/terrain", label: "Terrain", icon: HardHat }, { href: "/contacts", label: "Contacts", icon: Users }, { href: "/parametres", label: "Paramètres", icon: Settings },
 ];
 const active = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
 

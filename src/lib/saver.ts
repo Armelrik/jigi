@@ -1,4 +1,5 @@
 "use client";
+import { t } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { DEFAULT_SAVER, addUsage, fit, monthOf, type Saver, type Usage } from "@/domain/data-saver";
 
@@ -29,4 +30,14 @@ export async function lighten(f: File): Promise<File> {
     const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", 0.8));
     return b && b.size < f.size * 0.8 ? new File([b], f.name.replace(/\.(webp|jpe?g)$/i, "") + ".jpg", { type: "image/jpeg" }) : f;
   } catch { return f; }
+}
+/** Photo d'un rapport : toujours recomposée, pour que le lieu caché dans l'image ne parte jamais sans accord. */
+export async function cleanPhoto(f: File): Promise<File> {
+  if (!f.type.startsWith("image/")) return f;
+  try {
+    const img = await createImageBitmap(f), { w, h } = fit(img.width, img.height, SIDE), c = document.createElement("canvas"); c.width = w; c.height = h;
+    c.getContext("2d")!.drawImage(img, 0, 0, w, h); img.close();
+    const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", 0.75)); if (!b) throw new Error();
+    return new File([b], `${f.name.replace(/\.\w+$/, "")}.jpg`, { type: "image/jpeg" });
+  } catch { throw new Error(t("Cette photo n'a pas pu être préparée. Essayez-en une autre.")); }
 }

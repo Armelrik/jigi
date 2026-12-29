@@ -77,6 +77,7 @@ enum MessageKind {
   CALL
   POLL
   ANNOUNCE
+  REPORT
 }
 
 enum MeetingKind {
@@ -344,6 +345,7 @@ model Conversation {
   messages Message[]
   files    File[]
   daily    Daily?
+  sites    Site[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, dmKey])
@@ -393,6 +395,7 @@ model Message {
   pinnedBy       String?      @map("pinned_by") @db.Uuid
   poll           Poll?
   receipts       AnnouncementReceipt[]
+  report         FieldReport?
 
   @@unique([tenantId, id])
   @@unique([conversationId, clientId])
@@ -453,6 +456,42 @@ model AnnouncementReceipt {
   @@id([messageId, membershipId])
   @@index([tenantId, membershipId])
   @@map("announcement_receipts")
+}
+
+/// Chantier, boutique ou autre lieu de travail. Ses rapports vont dans une conversation, qui en fixe les lecteurs.
+model Site {
+  id             String        @id @default(uuid()) @db.Uuid
+  tenantId       String        @map("tenant_id") @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  name           String
+  archivedAt     DateTime?     @map("archived_at") @db.Timestamptz
+  createdBy      String        @map("created_by") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  conversation   Conversation  @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: Cascade)
+  reports        FieldReport[]
+
+  @@unique([tenantId, id])
+  @@index([conversationId])
+  @@map("sites")
+}
+
+model FieldReport {
+  messageId String   @id @map("message_id") @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  siteId    String   @map("site_id") @db.Uuid
+  problem   Boolean  @default(false)
+  /// Heure donnée par l'appareil ; l'envoi peut être plus tardif, faute de réseau.
+  takenAt   DateTime @map("taken_at") @db.Timestamptz
+  latitude  Float?
+  longitude Float?
+  accuracy  Int?
+  message   Message  @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Cascade)
+  site      Site     @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, messageId])
+  @@index([tenantId, takenAt])
+  @@index([siteId, takenAt])
+  @@map("field_reports")
 }
 
 /// Message écrit à l'avance ; il devient un message ordinaire à l'heure choisie.

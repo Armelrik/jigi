@@ -17,6 +17,7 @@ import { Pins } from "./pins";
 import { PollCard, PollDialog } from "./poll";
 import { ScheduleDialog, ScheduledBar, useScheduled } from "./scheduled";
 import { AnnounceStatus, confirmAnnouncement } from "./announce";
+import { ReportInfo } from "./report-card";
 import { useMessages } from "./use-messages";
 import { EmojiButton } from "@/components/emoji";
 import { t } from "@/lib/i18n";
@@ -65,7 +66,7 @@ export function Conversation({ id }: { id: string }) {
         {msgs.messages.map((m, i) => { const prev = msgs.messages[i - 1], newDay = !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt); return (
           <Fragment key={m.id}>
             {newDay && <div className="my-4 flex items-center gap-3 text-xs text-ink-muted"><span className="h-px flex-1 bg-line" /><span className="rounded-full bg-surface-muted px-3 py-1 font-medium">{dayLabel(m.createdAt)}</span><span className="h-px flex-1 bg-line" /></div>}
-            <Row m={m} me={me.membershipId} people={people} canModerate={conv?.kind === "CHANNEL" && conv.canManage} joined={!!conv?.joined} grouped={!newDay && !m.replyTo && !m.announce && prev?.senderId === m.senderId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000} onReply={() => setReply(m)} act={act} />
+            <Row m={m} me={me.membershipId} people={people} canModerate={conv?.kind === "CHANNEL" && conv.canManage} joined={!!conv?.joined} grouped={!newDay && !m.replyTo && !m.announce && !m.report && prev?.senderId === m.senderId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000} onReply={() => setReply(m)} act={act} />
           </Fragment>); })}
         {msgs.drafts.map((d) => <div key={d.clientId} className="ml-[52px] mt-1">{d.body && <p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] opacity-70"><Body body={d.body} /></p>}{!!d.files?.length && <p className="text-sm text-ink-muted">{d.files.map((f) => f.name).join(", ")}</p>}
           <p className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">{d.error ? <><span className="text-red-700 dark:text-red-300">{d.error}</span><button className="font-semibold text-link" onClick={() => msgs.retry(d.clientId)}>{t("Réessayer")}</button><button className="font-semibold" onClick={() => msgs.discard(d.clientId)}>{t("Supprimer")}</button></> : <><Clock className="h-3 w-3" />{t("En attente d'envoi")}</>}</p></div>)}
@@ -92,6 +93,7 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
         {!grouped && <p className="mb-1 text-sm"><b className="font-semibold">{m.senderName}</b><time className="ml-2 text-xs text-ink-muted" dateTime={m.createdAt}>{time(m.createdAt)}</time></p>}
         {m.pinned && <p className="mb-1 flex items-center gap-1 text-xs text-ink-muted"><Pin className="h-3 w-3" />{t("Épinglé")}</p>}
         {m.announce && <p className="mb-1.5 flex w-fit items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200"><Megaphone className="h-3.5 w-3.5" />{t("Annonce")}</p>}
+        {m.report && <ReportInfo r={m.report} sentAt={m.createdAt} />}
         {m.replyTo && <p className="mb-1 truncate border-l-2 border-brand-400 pl-2 text-xs text-ink-muted"><b className="font-semibold">{m.replyTo.name}</b> {m.replyTo.excerpt}</p>}
         {m.deleted ? <p className="text-sm italic text-ink-muted">{t("Message supprimé")}</p>
           : m.call ? <div className="inline-flex items-center gap-3 rounded-2xl border border-line px-4 py-3">{m.call.audioOnly ? <Phone className="h-5 w-5 text-link" /> : <Video className="h-5 w-5 text-link" />}<span className="text-sm font-semibold">{t(m.body)}<span className="block text-xs font-normal text-ink-muted">{m.call.live ? t("En cours") : t("Terminé")}</span></span>{m.call.live && <a className="btn-primary px-3 py-2" href={`/r/${m.call.code}`}>{t("Rejoindre")}</a>}</div>

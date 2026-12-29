@@ -5,7 +5,7 @@ import { FILES_PER_MESSAGE } from "@/domain/files";
 import { api, message } from "@/lib/api";
 import type { FileDto } from "@/lib/types";
 import { size, t } from "@/lib/i18n";
-import { lighten, saverOn } from "@/lib/saver";
+import { cleanPhoto, lighten, saverOn } from "@/lib/saver";
 
 export interface Upload { key: string; source: File; /** Version réellement envoyée, si elle a été allégée. */ sent?: File; progress: number; file?: FileDto; error?: string }
 /** Envoi direct au stockage, avec progression (fetch ne sait pas la mesurer). */
@@ -16,7 +16,7 @@ function put(url: string, f: File, onProgress: (p: number) => void, signal: Abor
     x.onload = () => (x.status < 300 ? ok() : fail()); x.onerror = fail; x.onabort = fail; signal.addEventListener("abort", () => x.abort()); x.send(f);
   });
 }
-export function useUploads(conversationId: string) {
+export function useUploads(conversationId: string, /** Photos toujours réduites et sans données cachées. */ clean = false) {
   const [list, setList] = useState<Upload[]>([]), aborts = useRef(new Map<string, AbortController>());
   useEffect(() => { const a = aborts.current; return () => a.forEach((c) => c.abort()); }, []);
   const patch = (key: string, p: Partial<Upload>) => setList((l) => l.map((u) => (u.key === key ? { ...u, ...p } : u)));
@@ -24,7 +24,7 @@ export function useUploads(conversationId: string) {
   const run = async (key: string, original: File, full = false) => {
     const c = new AbortController(); aborts.current.set(key, c); let id = "";
     try {
-      const source = full ? original : await lighten(original); if (c.signal.aborted) return;
+      const source = clean ? await cleanPhoto(original) : full ? original : await lighten(original); if (c.signal.aborted) return;
       patch(key, { sent: source === original ? undefined : source });
       const r = await api<{ file: FileDto; url: string }>(`/conversations/${conversationId}/files`, "POST", { name: source.name, size: source.size, mime: source.type }); id = r.file.id;
       if (c.signal.aborted) return drop(id);
@@ -33,7 +33,7 @@ export function useUploads(conversationId: string) {
     } catch (e) { if (id) drop(id); patch(key, { error: message(e) }); }
   };
   return {
-    list, busy: list.some((u) => !u.file && !u.error),
+    clean, list, busy: list.some((u) => !u.file && !u.error),
     add: (files: Iterable<File>) => { const next = [...files].slice(0, FILES_PER_MESSAGE - list.length).map((source): Upload => ({ key: crypto.randomUUID(), source, progress: 0 })); setList((l) => [...l, ...next]); next.forEach((u) => void run(u.key, u.source)); },
     /** Renonce à la version allégée. */
     full: (u: Upload) => { aborts.current.get(u.key)?.abort(); if (u.file) drop(u.file.id); patch(u.key, { file: undefined, error: undefined, progress: 0 }); void run(u.key, u.source, true); },
@@ -46,7 +46,7 @@ export const UploadList = ({ uploads }: { uploads: ReturnType<typeof useUploads>
   <ul className="mb-2 flex flex-wrap gap-2" aria-label={t("Fichiers à envoyer")}>{uploads.list.map((u) => (
     <li key={u.key} className="relative flex w-64 max-w-full items-center gap-2 overflow-hidden rounded-lg border border-line bg-surface px-3 py-2 text-xs"><FileText className="h-4 w-4 shrink-0 text-link" />
       <span className="min-w-0 flex-1"><b className="block truncate font-semibold">{u.source.name}</b><span className={u.error ? "block text-red-700 dark:text-red-300" : "text-ink-muted"} role={u.error ? "alert" : undefined}>{u.error ?? (u.file ? (u.sent ? t`Allégée : ${size(u.source.size)} → ${size(u.sent.size)}` : size(u.source.size)) : t`Envoi… ${Math.round(u.progress * 100)} %`)}</span></span>
-      {u.sent && u.file && <button type="button" className="font-semibold text-link hover:underline" onClick={() => uploads.full(u)}>{t("Original")}</button>}{u.error && <button type="button" onClick={() => uploads.retry(u)} aria-label={t`Réessayer ${u.source.name}`}><RotateCcw className="h-4 w-4" /></button>}<button type="button" onClick={() => uploads.remove(u)} aria-label={t`Retirer ${u.source.name}`}><X className="h-4 w-4" /></button>
+      {u.sent && u.file && !uploads.clean && <button type="button" className="font-semibold text-link hover:underline" onClick={() => uploads.full(u)}>{t("Original")}</button>}{u.error && <button type="button" onClick={() => uploads.retry(u)} aria-label={t`Réessayer ${u.source.name}`}><RotateCcw className="h-4 w-4" /></button>}<button type="button" onClick={() => uploads.remove(u)} aria-label={t`Retirer ${u.source.name}`}><X className="h-4 w-4" /></button>
       {!u.file && !u.error && <span className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-brand-500 transition-transform" style={{ transform: `scaleX(${u.progress})` }} />}</li>))}</ul>
 );
 const VOICE_MAX = 300, FORMATS = ["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];

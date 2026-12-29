@@ -1,9 +1,11 @@
 {
   "expo": {
-    "name": "Jigi", "slug": "jigi", "scheme": "jigi", "version": "0.5.0", "orientation": "portrait", "icon": "./assets/icon.png", "userInterfaceStyle": "automatic",
+    "name": "Jigi", "slug": "jigi", "scheme": "jigi", "version": "0.6.0", "orientation": "portrait", "icon": "./assets/icon.png", "userInterfaceStyle": "automatic",
     "ios": { "supportsTablet": true, "bundleIdentifier": "com.erpkudi.jigi" },
-    "android": { "package": "com.erpkudi.jigi", "versionCode": 6, "allowBackup": false, "adaptiveIcon": { "backgroundColor": "#0B1020", "foregroundImage": "./assets/icon-android.png" }, "predictiveBackGestureEnabled": false },
-    "plugins": ["expo-router", "expo-secure-store", ["expo-audio", { "microphonePermission": "Jigi utilise le micro pour vos messages vocaux.", "enableBackgroundPlayback": false }]],
+    "android": { "package": "com.erpkudi.jigi", "versionCode": 7, "allowBackup": false, "blockedPermissions": ["android.permission.ACCESS_BACKGROUND_LOCATION"], "adaptiveIcon": { "backgroundColor": "#0B1020", "foregroundImage": "./assets/icon-android.png" }, "predictiveBackGestureEnabled": false },
+    "plugins": ["expo-router", "expo-secure-store", ["expo-audio", { "microphonePermission": "Jigi utilise le micro pour vos messages vocaux.", "enableBackgroundPlayback": false }],
+      ["expo-image-picker", { "cameraPermission": "Jigi utilise l'appareil photo pour vos rapports de terrain.", "photosPermission": "Jigi ouvre vos photos pour les joindre à un rapport.", "microphonePermission": "Jigi utilise le micro pour vos messages vocaux." }],
+      ["expo-location", { "locationWhenInUsePermission": "Jigi joint votre position à un rapport de terrain, une seule fois, au moment de l'envoi et si vous l'avez choisi." }]],
     "experiments": { "typedRoutes": true },
     "extra": { "apiUrl": "https://jigi.erpkudi.com", "eas": { "projectId": "ef672ba0-b269-4eac-87cc-7b507d8b23eb" } }
   }

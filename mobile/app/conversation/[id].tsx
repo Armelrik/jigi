@@ -12,6 +12,7 @@ import { useAttachments } from "@/attach";
 import { openRoom, startMeeting } from "@/call";
 import { dayLabel, plain, time } from "@/format";
 import { dropThread, epoch, keepThread, recallThread } from "@/offline";
+import { ReportInfo } from "@/report";
 import { outbox, saveOutbox, type Draft } from "@/outbox";
 import { Pins } from "@/pins";
 import { PollCard } from "@/poll";
@@ -99,6 +100,7 @@ export default function Conversation() {
               <View style={{ flex: 1, alignItems: "flex-start" }}>
                 {head && <T size={13} bold style={{ marginBottom: 3 }}>{r.name} <T soft size={12}>{time(r.at)}</T></T>}
                 {r.m?.pinned && <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 3 }}><Ionicons name="pin" size={12} color={c.soft} /><T soft size={12}>{t("Épinglé")}</T></View>}
+                {r.m?.report && <ReportInfo r={r.m.report} sentAt={r.m.createdAt} />}
                 {r.m?.announce && <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}><Ionicons name="megaphone" size={15} color={BRAND} /><T size={13} bold style={{ color: c.link }}>{t("Annonce")}</T></View>}
                 {r.m?.poll && !r.m.deleted ? <Pressable onLongPress={() => setMenu(r.m!)} style={{ alignSelf: "stretch" }}><PollCard m={r.m} canVote={joined} canClose={r.own || (conv?.kind === "CHANNEL" && conv.canManage)} names={names} act={act} /></Pressable> :
                 <Pressable disabled={!r.m || r.m.deleted || !joined} onLongPress={() => setMenu(r.m!)} accessibilityHint={r.m && !r.m.deleted ? t("Appui long pour réagir ou épingler") : undefined} style={{ backgroundColor: r.own ? c.tint : c.surface, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, opacity: r.draft ? 0.65 : 1, maxWidth: "96%" }}>
