@@ -165,7 +165,7 @@ export async function summarize(s: AppSession, id: string, day: string): Promise
     if (!run.responses.some((r) => r.answers.some(Boolean))) throw new ApiError(409, "empty", "Aucune réponse écrite à résumer.");
     if ((await tx.aiJob.count({ where: { createdAt: { gte: new Date(Date.now() - 86_400_000) } } })) >= DAILY_LIMIT) throw new ApiError(429, "ai_limit", "Limite quotidienne de synthèses atteinte. Le récapitulatif manuel reste disponible.");
     const job = await tx.aiJob.create({ data: { tenantId: s.tenantId, kind: "daily_summary", sourceId: id, model: c.model, promptVersion: PROMPT_VERSION, requestedBy: s.membershipId } });
-    return { run, jobId: job.id, names: (await listPeople(tx)).map((p) => p.name) };
+    return { run, jobId: job.id, names: (await listPeople(tx, "MEMBER")).map((p) => p.name) };
   });
   const tr = translator(s.locale);
   const save = (data: Prisma.AiJobUpdateInput) => withTenant(s.tenantId, (tx) => tx.aiJob.update({ where: { id: jobId }, data }));

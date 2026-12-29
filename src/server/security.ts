@@ -64,7 +64,7 @@ export async function startMfa(s: AppSession, password: string) {
   if (u.totpEnabledAt) throw new ApiError(409, "enabled", "La double authentification est déjà active.");
   const secret = newTotpSecret();
   await db().user.update({ where: { id: u.id }, data: { totpSecret: seal(secret, k, "totp"), totpLastStep: 0 } });
-  return { secret, uri: otpauth(secret, u.email) };
+  return { secret, uri: otpauth(secret, u.email ?? u.phone ?? u.displayName) };
 }
 export async function confirmMfa(s: AppSession, code: string) {
   await rateLimit(`security:${s.userId}`, 10, 15);

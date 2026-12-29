@@ -97,7 +97,7 @@ export async function createMeeting(s: AppSession, p: MeetingInput) {
     publish(valid.map((v) => memberChannel(s.tenantId, v.id)), { tenantId: s.tenantId, type: "meeting.state_changed", entityId: id });
     if (p.kind !== "CALL") pushMeeting(s.tenantId, id, "invite"); // un appel prévient par son message
     const row = await tx.meeting.findUniqueOrThrow({ where: { id }, include });
-    return { dto: (await toDto(tx, s, [row]))[0]!, mails: p.kind === "SCHEDULED" ? [...row.invites.map((i) => i.membership.user.email), ...(p.guestEmails ?? [])] : [], more: all.length - 1 };
+    return { dto: (await toDto(tx, s, [row]))[0]!, mails: p.kind === "SCHEDULED" ? [...row.invites.flatMap((i) => i.membership.user.email ?? []), ...(p.guestEmails ?? [])] : [], more: all.length - 1 };
   });
   const sent = await Promise.all([...new Set(mails)].map((to) => mailMeeting(to, dto, s, "Invitation", more)));
   return { meeting: dto, emailsSent: sent.filter(Boolean).length };
@@ -134,7 +134,7 @@ export async function updateMeeting(s: AppSession, id: string, p: { title?: stri
     await audit(tx, { tenantId: s.tenantId, actorId: s.userId, action: p.cancel ? "meeting.cancel" : "meeting.update", target: id });
     publish(m.invites.map((i) => memberChannel(s.tenantId, i.membershipId)), { tenantId: s.tenantId, type: "meeting.state_changed", entityId: id });
     pushMeeting(s.tenantId, id, p.cancel ? "cancel" : "update");
-    return { more, d: (await toDto(tx, s, [row]))[0]!, mails: row.invites.map((i) => i.membership.user.email) };
+    return { more, d: (await toDto(tx, s, [row]))[0]!, mails: row.invites.flatMap((i) => i.membership.user.email ?? []) };
   });
   await Promise.all(dto.mails.map((to) => mailMeeting(to, dto.d, s, p.cancel ? "Annulation" : "Modification", dto.more)));
   return dto.d;

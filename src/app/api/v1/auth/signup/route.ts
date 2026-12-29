@@ -6,20 +6,23 @@ import { pageLang } from "@/server/i18n";
 import { createOrganization } from "@/server/org";
 import { openSession } from "@/server/session";
 import { sendVerification } from "@/server/account";
-import { Email, Name } from "@/lib/schemas";
+import { findUser, limitSms, parseContact, sendCode, taken } from "@/server/contact";
+import { Name } from "@/lib/schemas";
 
-const Body = z.object({ organization: Name("le nom de l'entreprise"), name: Name("votre nom"), email: Email, password: z.string() });
+const Body = z.object({ organization: Name("le nom de l'entreprise"), name: Name("votre nom"), login: z.string().max(200).optional(), email: z.string().max(200).optional(), password: z.string() });
 export const POST = open(async ({ read }) => {
-  const b = await read(Body);
+  const b = await read(Body), who = parseContact(b.login ?? b.email);
   await rateLimit(`signup:${await clientIp()}`, 10, 60);
   const err = passwordError(b.password);
   if (err) throw new ApiError(422, "password", err);
   const locale = await pageLang(), passwordHash = await hashPassword(b.password);
-  if (await db().user.findUnique({ where: { email: b.email } })) throw new ApiError(409, "email_taken", "Un compte existe déjà avec cette adresse. Connectez-vous.");
+  if (await findUser(who)) throw taken(who);
+  // Un numéro seul doit pouvoir être confirmé : sans SMS, ni invitations ni mot de passe oublié.
+  if (who.phone) await limitSms(who.phone, await clientIp());
   const r = await db().$transaction(async (tx) => {
-    const u = await tx.user.create({ data: { email: b.email, displayName: b.name, passwordHash, locale } });
+    const u = await tx.user.create({ data: { ...who, displayName: b.name, passwordHash, locale } });
     return { userId: u.id, ...(await createOrganization(tx, { name: b.organization, ownerId: u.id })) };
   });
-  await sendVerification(r.userId, b.email);
+  if (who.email) await sendVerification(r.userId, who.email); else if (who.phone) await sendCode({ id: r.userId, phone: who.phone, locale });
   await openSession(r.userId, r.tenantId);
 });

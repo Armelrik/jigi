@@ -22,6 +22,8 @@ Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les
 - **Application Android** : `/telecharger/android` remet la version déclarée dans `src/domain/app.ts`, déposée avec `S3_… pnpm app:publish <fichier.apk>`.
 - **Présentation** : page publique `/presentation`, proposée aux visiteurs sans session. Ses captures se refont avec `pnpm exec tsx scripts/captures.ts` (serveur et LiveKit locaux), les prix sont dans `src/domain/plans.ts`.
 - **Langues** : français et anglais, au choix de chacun (écrans, e-mails, notifications). Le texte français du code sert de clé ; les traductions sont dans `src/lib/i18n/en.ts`, et un test signale tout texte non traduit.
+- **Connexion par numéro** : e-mail ou numéro de téléphone, au choix, avec le même mot de passe. Codes par SMS (confirmation, mot de passe oublié, création d'espace avec un numéro seul) si `SMS_SENDER` est renseigné et que le compte Brevo a des crédits SMS ; sinon, un administrateur remet un lien à usage unique au collègue inscrit avec son seul numéro.
+- **Hors connexion** (application Android) : les dix conversations les plus récentes, les réunions à venir et les contacts restent lisibles sans réseau ; les messages écrits partent au retour du réseau. Tout est effacé à la déconnexion ou au retrait de l'accès.
 - **Comptes** : double authentification par application, codes de secours, appareils connectés révocables, durée de conservation, dossiers de documents, suppression du compte ou de l'espace.
 - **Espaces isolés** : chaque organisation est cloisonnée dans PostgreSQL (Row Level Security forcée), en plus des contrôles de l'API.
 

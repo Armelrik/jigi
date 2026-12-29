@@ -9,3 +9,4 @@ export const setLang = (l: string) => { now = toLang(l); };
 export const locale = () => localeOf(now);
 export const t: T = (s, ...args) => translate(now === "en" ? EN : undefined, s, args);
 export const size = (n: number) => fileSize(n, now);
+export const offlineText = () => t("Hors connexion. Vous lisez ce qui est enregistré sur ce téléphone.");

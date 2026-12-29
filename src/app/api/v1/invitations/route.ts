@@ -5,7 +5,8 @@ import { Email } from "@/lib/schemas";
 import { audit } from "@/server/audit";
 import { newToken, sha256 } from "@/server/crypto";
 import { db, withTenant } from "@/server/db";
-import { emailEnabled, sendEmail } from "@/server/email";
+import { requireVerified } from "@/server/contact";
+import { sendEmail } from "@/server/email";
 import { appUrl } from "@/server/env";
 import { translator } from "@/server/i18n";
 import { ApiError, authed, forbidden, rateLimit } from "@/server/http";
@@ -19,7 +20,7 @@ export const POST = authed(async ({ s, read }) => {
   if (!can(s.role, "members.manage")) throw forbidden();
   const b = await read(z.object({ email: Email, role: z.enum(["ADMIN", "MANAGER", "MEMBER"]).default("MEMBER") }));
   if (!assignableRoles(s.role).includes(b.role)) throw forbidden("Vous ne pouvez pas attribuer ce rôle.");
-  if (emailEnabled() && !s.emailVerified) throw new ApiError(403, "unverified", "Confirmez d'abord votre adresse e-mail.");
+  requireVerified(s);
   await rateLimit(`invite:${s.tenantId}`, 50, 60);
   const token = newToken();
   await withTenant(s.tenantId, async (tx) => {

@@ -15,7 +15,7 @@ const HOUR = 3_600_000;
 const TTL = { web: 12 * HOUR, mobile: 30 * 24 * HOUR };
 
 export interface AppSession {
-  id: string; userId: string; email: string; name: string; emailVerified: boolean; locale: string;
+  id: string; userId: string; email: string | null; phone: string | null; name: string; emailVerified: boolean; phoneVerified: boolean; locale: string;
   tenantId: string; tenantName: string; plan: PlanCode; memberLimit: number | null; timezone: string; kudiLinked: boolean;
   membershipId: string; role: Role; title: string | null; presence: "AUTO" | "BUSY" | "DND";
 }
@@ -64,7 +64,7 @@ export const currentSession = cache(async (): Promise<AppSession | null> => {
   });
   if (tenantId !== row.activeTenantId) await db().session.update({ where: { id: row.id }, data: { activeTenantId: tenantId } });
   return {
-    id: row.id, userId: row.userId, email: row.user.email, name: row.user.displayName, emailVerified: !!row.user.emailVerifiedAt, locale: row.user.locale,
+    id: row.id, userId: row.userId, email: row.user.email, name: row.user.displayName, phone: row.user.phone, emailVerified: !!row.user.emailVerifiedAt, phoneVerified: !!row.user.phoneVerifiedAt, locale: row.user.locale,
     tenantId, tenantName: org.name, plan: org.plan, memberLimit: org.memberLimit, timezone: org.timezone, kudiLinked: !!org.kudiTenantId,
     membershipId: m.id, role: m.role, title: m.title, presence: m.presence,
   };

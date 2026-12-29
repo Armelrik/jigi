@@ -12,6 +12,7 @@ import { rememberLang } from "@/server/i18n";
 import { isOperator } from "@/server/operator";
 import { mailMissedLater } from "@/server/missed";
 import { recordingReady, resumeLater } from "@/server/recordings";
+import { smsEnabled } from "@/server/sms";
 import { expireLater } from "@/server/retention";
 import { remindLater } from "@/server/reminders";
 import { dispatchLater } from "@/server/scheduled";
@@ -27,9 +28,9 @@ export const GET = authed(async ({ s }): Promise<MeDto> => {
     withTenant(s.tenantId, (tx) => tx.picture.findMany({ where: { OR: [{ membershipId: null }, { membershipId: s.membershipId }] }, select: { id: true, membershipId: true } })),
   ]);
   return {
-    user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified, locale: s.locale, photo: pictures.find((p) => p.membershipId)?.id ?? null }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
+    user: { id: s.userId, name: s.name, email: s.email, emailVerified: s.emailVerified, phone: s.phone, phoneVerified: s.phoneVerified, locale: s.locale, photo: pictures.find((p) => p.membershipId)?.id ?? null }, membershipId: s.membershipId, role: s.role, title: s.title, presence: s.presence,
     org: { id: s.tenantId, name: s.tenantName, plan: s.plan, timezone: s.timezone, kudi: s.kudiLinked, logo: pictures.find((p) => !p.membershipId)?.id ?? null }, orgs,
-    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, filesEnabled: !!storageConfig(), aiEnabled: !!aiConfig() && PLANS[s.plan].ai && org.aiEnabled, recordingEnabled: recordingReady(org), operator,
+    unread: convs.reduce((n, c) => n + c.unread, 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), kudiUrl: kudiConfig()?.url ?? null, smsEnabled: smsEnabled(), filesEnabled: !!storageConfig(), aiEnabled: !!aiConfig() && PLANS[s.plan].ai && org.aiEnabled, recordingEnabled: recordingReady(org), operator,
   };
 });
 /** La reprise d'une transcription se fait après la réponse. */

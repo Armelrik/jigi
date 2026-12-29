@@ -21,7 +21,7 @@ export async function overview(s: AppSession) {
   const r = await withOperator(s.userId, async (tx) => ({
     orgs: await tx.organization.findMany({ orderBy: { createdAt: "desc" }, take: 5000 }),
     members: await tx.membership.groupBy({ by: ["tenantId"], where: { status: "ACTIVE" }, _count: true, _max: { lastSeenAt: true } }),
-    owners: await tx.membership.findMany({ where: { role: "OWNER", status: "ACTIVE" }, select: { tenantId: true, user: { select: { displayName: true, email: true } } } }),
+    owners: await tx.membership.findMany({ where: { role: "OWNER", status: "ACTIVE" }, select: { tenantId: true, user: { select: { displayName: true, email: true, phone: true } } } }),
     invoices: (await tx.invoice.findMany({ orderBy: { createdAt: "desc" }, take: 5000 })).map(toInvoice),
     requests: await tx.offerRequest.findMany({ orderBy: { createdAt: "desc" }, take: 200 }),
     settings: await tx.billingSettings.findUnique({ where: { id: 1 } }),
@@ -31,7 +31,7 @@ export async function overview(s: AppSession) {
   return {
     spaces: r.orgs.map((o) => ({
       id: o.id, name: o.name, mode: mode(o), plan: PLANS[o.plan].name, kudi: !!o.kudiTenantId, createdAt: o.createdAt.toISOString(), members: members.get(o.id)?._count ?? 0, limit: memberLimit(o.plan, o.memberLimit), lastSeenAt: members.get(o.id)?._max.lastSeenAt?.toISOString() ?? null,
-      owner: owner.get(o.id) ? { name: owner.get(o.id)!.displayName, email: owner.get(o.id)!.email } : null, billingMonths: o.billingMonths, billingDetails: o.billingDetails ?? "", paidUntil: r.invoices.filter((i) => i.spaceId === o.id && i.state === "PAID").map((i) => i.end).sort().at(-1) ?? null,
+      owner: owner.get(o.id) ? { name: owner.get(o.id)!.displayName, email: owner.get(o.id)!.email ?? owner.get(o.id)!.phone ?? "" } : null, billingMonths: o.billingMonths, billingDetails: o.billingDetails ?? "", paidUntil: r.invoices.filter((i) => i.spaceId === o.id && i.state === "PAID").map((i) => i.end).sort().at(-1) ?? null,
     })),
     invoices: r.invoices, requests: r.requests.map((q) => ({ ...q, createdAt: q.createdAt.toISOString() })), settings: r.settings && { ...r.settings, taxRate: Number(r.settings.taxRate) }, today: day(new Date()),
   };

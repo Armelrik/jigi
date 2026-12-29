@@ -14,6 +14,7 @@ import { range, time } from "@/lib/format";
 import { peerId, type MeDto, type MeetingDto, type Person } from "@/lib/types";
 import { AppProvider, useApp, useConversations, useDailies, useMeetings } from "./context";
 import { locale, t } from "@/lib/i18n";
+import { formatPhone } from "@/domain/phone";
 
 const NAV = [
   { href: "/", label: "Accueil", icon: Home }, { href: "/messages", label: "Messages", icon: MessageCircle }, { href: "/reunions", label: "Réunions", icon: Video },
@@ -135,7 +136,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
           <button className="flex items-center gap-3 rounded-lg p-1 text-left hover:bg-surface-muted" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={t("Menu du profil")}><Avatar name={me.user.name} photo={me.user.photo} presence={status} size={36} /><span className="hidden leading-tight sm:block"><span className="block text-sm font-semibold">{me.user.name}</span><span className="block text-xs text-ink-muted">{t(ROLE_LABEL[me.role])}</span></span><ChevronDown className="hidden h-4 w-4 text-ink-muted sm:block" /></button>
           {open && (
             <div className="absolute right-0 top-12 z-30 w-64 rounded-xl border border-line bg-surface p-1.5 shadow-xl">
-              <p className="truncate px-3 pb-2 pt-1 text-xs text-ink-muted">{me.user.email}</p>
+              <p className="truncate px-3 pb-2 pt-1 text-xs text-ink-muted">{me.user.email ?? formatPhone(me.user.phone!)}</p>
               {([["AUTO", "online"], ["BUSY", "busy"], ["DND", "dnd"]] as const).map(([value, k]) => <button key={value} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-surface-muted" onClick={async () => { await api("/me", "PATCH", { presence: value }); refreshMe(); setOpen(false); }}><span className={cn("h-2.5 w-2.5 rounded-full", PRESENCE[k].color)} /><span className="flex-1 text-left">{t(PRESENCE[k].label)}</span>{me.presence === value && <Check className="h-4 w-4 text-link" />}</button>)}
               <div className="my-1 border-t border-line" />
               <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-red-700 hover:bg-red-500/10 dark:text-red-300" onClick={async () => { await disablePush(true).catch(() => {}); await api("/auth/logout", "POST"); clearLocal(); location.assign("/connexion"); }}><LogOut className="h-4 w-4" />{t("Se déconnecter")}</button>

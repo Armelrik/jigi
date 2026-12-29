@@ -116,7 +116,10 @@ enum InviteResponse {
 
 model User {
   id              String    @id @default(uuid()) @db.Uuid
-  email           String    @unique
+  /// L'un des deux au moins est renseigné. Numéro au format international.
+  email           String?   @unique
+  phone           String?   @unique
+  phoneVerifiedAt DateTime? @map("phone_verified_at") @db.Timestamptz
   displayName     String    @map("display_name")
   passwordHash    String?   @map("password_hash")
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz

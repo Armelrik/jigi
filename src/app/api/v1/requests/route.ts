@@ -18,6 +18,6 @@ export const POST = open(async ({ s, read }) => {
   after(async () => {
     const ids = (await db().operator.findMany()).map((o) => o.userId), to = await db().user.findMany({ where: { id: { in: ids }, emailVerifiedAt: { not: null } }, select: { email: true } });
     const lines = [`${b.company} : ${KIND[b.kind]}`, `${b.name} · ${b.email}${b.phone ? ` · ${b.phone}` : ""}`, b.users ? `${b.users} utilisateurs` : "", b.message ?? ""].filter(Boolean);
-    for (const u of to) await deliver({ to: u.email, subject: `Nouvelle demande Jigi : ${b.company}`.replace(/\s+/g, " "), intro: lines.join("\n"), button: "Ouvrir la console", url: `${appUrl()}/console` });
+    for (const { email } of to) if (email) await deliver({ to: email, subject: `Nouvelle demande Jigi : ${b.company}`.replace(/\s+/g, " "), intro: lines.join("\n"), button: "Ouvrir la console", url: `${appUrl()}/console` });
   });
 });

@@ -5,13 +5,15 @@ import { emailEnabled, sendEmail } from "./email";
 import { appUrl } from "./env";
 import { i18n, translator } from "./i18n";
 
-async function issue(userId: string, purpose: "VERIFY" | "RESET", hours: number) {
+/** HELP : lien remis par un administrateur ; il ne prouve pas l'accès à la boîte e-mail. */
+type Purpose = "VERIFY" | "RESET" | "HELP";
+export async function issue(userId: string, purpose: Purpose, hours: number) {
   const token = newToken();
   await db().userToken.create({ data: { userId, purpose, tokenHash: sha256(token), expiresAt: new Date(Date.now() + hours * 3_600_000) } });
   return token;
 }
 /** Consomme un lien à usage unique ; deux clics simultanés ne passent qu'une fois. */
-export async function consumeToken(token: string, purpose: "VERIFY" | "RESET"): Promise<string | null> {
+export async function consumeToken(token: string, purpose: Purpose): Promise<string | null> {
   const tokenHash = sha256(token);
   const { count } = await db().userToken.updateMany({ where: { tokenHash, purpose, usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
   return count ? (await db().userToken.findUniqueOrThrow({ where: { tokenHash } })).userId : null;

@@ -221,9 +221,9 @@ async function tell(tenantId: string, id: string, what: "transcript" | "minutes"
   publish(people.map((p) => memberChannel(tenantId, p.id)), { tenantId, type: "meeting.state_changed", entityId: r.meetingId });
   const news = what === "transcript" ? "Transcription prête" : "Compte rendu disponible";
   await sendPush(people.filter((p) => wantsPush({ level: p.notify, presence: p.presence }, { kind: "MEETING" })).map((p): Send => ({ userId: p.userId, ttl: 86_400, urgent: false, payload: ({ t }) => ({ title: t(news), body: p.notifyPreview ? r.meeting.title : t("Ouvrir Jigi"), url, tag: `rec-${id}` }) })));
-  if (emailEnabled()) await Promise.all(people.filter((p) => p.notifyEmail && p.notify !== "NONE" && p.user.emailVerifiedAt).map((p) => {
+  if (emailEnabled()) await Promise.all(people.filter((p) => p.notifyEmail && p.notify !== "NONE" && p.user.emailVerifiedAt && p.user.email).map((p) => {
     const { t } = translator(p.user.locale);
-    return deliver({ to: p.user.email, subject: `${t(news)} : ${r.meeting.title}`, intro: `${org}\n${what === "transcript" ? t`La transcription de la réunion « ${r.meeting.title} » est prête.` : t`Le compte rendu de la réunion « ${r.meeting.title} » a été validé.`}`, button: t("Ouvrir Jigi"), url: appUrl() + url, note: t("Pour ne plus recevoir ces e-mails : Jigi, Paramètres, Notifications.") });
+    return deliver({ to: p.user.email!, subject: `${t(news)} : ${r.meeting.title}`, intro: `${org}\n${what === "transcript" ? t`La transcription de la réunion « ${r.meeting.title} » est prête.` : t`Le compte rendu de la réunion « ${r.meeting.title} » a été validé.`}`, button: t("Ouvrir Jigi"), url: appUrl() + url, note: t("Pour ne plus recevoir ces e-mails : Jigi, Paramètres, Notifications.") });
   }));
 }
 

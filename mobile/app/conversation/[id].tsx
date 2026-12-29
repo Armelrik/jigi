@@ -10,6 +10,7 @@ import { RequestError, api } from "@/api";
 import { useAttachments } from "@/attach";
 import { openRoom, startMeeting } from "@/call";
 import { dayLabel, plain, time } from "@/format";
+import { dropThread, epoch, keepThread, recallThread } from "@/offline";
 import { outbox, saveOutbox, type Draft } from "@/outbox";
 import { Pins } from "@/pins";
 import { PollCard } from "@/poll";
@@ -19,19 +20,19 @@ import { Sheet, SheetRow } from "@/sheet";
 import { Avatar, BRAND, Button, Notice, T, useColors } from "@/ui";
 import { usePoll } from "@/use-poll";
 import { VoicePlayer, VoiceRecorder } from "@/voice";
-import { size, t } from "@/i18n";
+import { offlineText, size, t } from "@/i18n";
 
 type Row = { key: string; at: string; name: string; own: boolean; body: string; files: FileDto[]; m?: MessageDto; draft?: Draft };
 const EMOJI = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
 
 export default function Conversation() {
   const { id, name, channel } = useLocalSearchParams<{ id: string; name: string; channel?: string }>(), { me } = useSession(), c = useColors(), inset = useSafeAreaInsets(), router = useRouter(), header = useHeaderHeight(), att = useAttachments(id);
-  const [items, setItems] = useState<Map<string, MessageDto>>(new Map()), [drafts, setDrafts] = useState<Draft[]>(() => outbox().filter((d) => d.conversationId === id)), [text, setText] = useState(""), [error, setError] = useState(""), [more, setMore] = useState(false), [voice, setVoice] = useState<"" | "recording" | "sending">("");
+  const [saved] = useState(() => recallThread(id)), [items, setItems] = useState<Map<string, MessageDto>>(() => new Map(saved?.messages.map((x) => [x.id, x]))), [drafts, setDrafts] = useState<Draft[]>(() => outbox().filter((d) => d.conversationId === id)), [text, setText] = useState(""), [error, setError] = useState(""), [more, setMore] = useState(false), [fresh, setFresh] = useState(false), [voice, setVoice] = useState<"" | "recording" | "sending">("");
   const { data: convs } = usePoll<ConversationDto[]>("/conversations", 60_000), { data: people = [] } = usePoll<Person[]>("/members", 120_000), conv = convs?.find((x) => x.id === id), joined = conv?.joined ?? true;
   const [plus, setPlus] = useState(false), [menu, setMenu] = useState<MessageDto | null>(null);
   usePlanned(id, () => setText(""));
   const rev = useRef<number | null>(null), pulling = useRef(false), sending = useRef(false), read = useRef(0);
-  const merge = (list: MessageDto[]) => setItems((old) => { const n = new Map(old); for (const x of list) { const o = n.get(x.id); if (!o || o.rev <= x.rev) n.set(x.id, x); } return n; });
+  const merge = (list: MessageDto[]) => setItems((old) => { const n = new Map(old); let any = false; for (const x of list) { const o = n.get(x.id); if (!o || o.rev <= x.rev) { n.set(x.id, x); any = true; } } return any ? n : old; });
   const sync = () => setDrafts(outbox().filter((d) => d.conversationId === id));
 
   const pull = useCallback(async () => {
@@ -39,13 +40,21 @@ export default function Conversation() {
     try {
       for (let again = true; again;) {
         const first = rev.current === null, p = await api<MessagePage>(`/conversations/${id}/messages${first ? "" : `?after=${rev.current}`}`);
-        merge(p.messages); rev.current = p.rev; if (first) setMore(p.hasMore); again = !first && p.hasMore;
+        // Première réponse : elle remplace les messages enregistrés, pour ne laisser ni trou ni message supprimé entre-temps.
+        if (first) { setItems((old) => new Map([...[...old.values()].filter((x) => x.rev > p.rev), ...p.messages].map((x) => [x.id, x]))); setFresh(true); } else merge(p.messages);
+        rev.current = p.rev; if (first) setMore(p.hasMore); again = !first && p.hasMore;
         const last = Math.max(0, ...p.messages.map((x) => x.seq));
         if (last > read.current) { read.current = last; void api(`/conversations/${id}/read`, "POST", { seq: last }).catch(() => { read.current = 0; }); }
       }
       setError("");
-    } catch (e) { setError((e as Error).message); } finally { pulling.current = false; }
-  }, [id]);
+    } catch (e) {
+      const s = (e as { status?: number }).status;
+      if (s === 403 || s === 404) { dropThread(id); setItems(new Map()); }
+      setError(s === 0 && saved ? offlineText() : (e as Error).message);
+    } finally { pulling.current = false; }
+  }, [id, saved]);
+  const since = useRef(epoch()), mark = conv?.updatedAt;
+  useEffect(() => { if (!fresh) return; const timer = setTimeout(() => keepThread(id, [...items.values()], more, since.current, mark), 800); return () => clearTimeout(timer); }, [fresh, items, more, id, mark]);
   const flush = useCallback(async () => {
     if (sending.current) return; sending.current = true;
     try {

@@ -2,9 +2,9 @@ import { can } from "@/domain/roles";
 import { audit } from "@/server/audit";
 import { newToken } from "@/server/crypto";
 import { withTenant } from "@/server/db";
-import { emailEnabled } from "@/server/email";
+import { requireVerified } from "@/server/contact";
 import { appUrl } from "@/server/env";
-import { ApiError, authed, forbidden, rateLimit } from "@/server/http";
+import { authed, forbidden, rateLimit } from "@/server/http";
 import type { AppSession } from "@/server/session";
 
 const allow = (s: AppSession) => { if (!can(s.role, "members.manage")) throw forbidden(); };
@@ -18,7 +18,7 @@ export const GET = authed(async ({ s }) => {
 /** Crée le lien, ou le remplace : l'ancien cesse aussitôt de fonctionner. */
 export const POST = authed(async ({ s }) => {
   allow(s);
-  if (emailEnabled() && !s.emailVerified) throw new ApiError(403, "unverified", "Confirmez d'abord votre adresse e-mail.");
+  requireVerified(s);
   await rateLimit(`link:${s.tenantId}`, 20, 60);
   const data = { token: newToken(), createdBy: s.membershipId, uses: 0, expiresAt: new Date(Date.now() + 7 * 86_400_000) };
   return withTenant(s.tenantId, async (tx) => {

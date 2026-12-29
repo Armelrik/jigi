@@ -38,6 +38,7 @@ async function create(tx: Tx, spaceId: string, months: number): Promise<Invoice 
 const owners = (tx: Tx) => tx.membership.findMany({ where: { role: "OWNER", status: "ACTIVE", user: { emailVerifiedAt: { not: null } } }, select: { user: { select: { email: true, locale: true } } } });
 async function mail(i: Invoice, to: Awaited<ReturnType<typeof owners>>, reminder: boolean) {
   for (const { user } of to) {
+    if (!user.email) continue;
     const { t, locale } = translator(user.locale), d = (x: Date) => x.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }), sum = i.total.toLocaleString(locale).replace(/\u202f/g, "\u00a0"), who = (i.customer as { name: string }).name;
     await deliver({ to: user.email, subject: reminder ? t`Rappel : facture Jigi ${i.number} à régler` : t`Facture Jigi ${i.number}`, intro: `${t`${who} : ${sum} FCFA à régler avant le ${d(i.dueOn)}.`}\n\n${(i.issuer as unknown as Issuer).payment}`, button: t("Voir la facture"), url: `${appUrl()}/factures/${i.id}`, note: t("Indiquez le numéro de la facture avec votre paiement. Si vous avez déjà payé, ignorez ce message.") });
   }

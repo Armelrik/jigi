@@ -40,6 +40,6 @@ export async function deleteAccount(s: AppSession, password?: string) {
   }
   await db().$transaction([
     db().session.deleteMany({ where: { userId: s.userId } }), db().userToken.deleteMany({ where: { userId: s.userId } }), db().externalIdentity.deleteMany({ where: { userId: s.userId } }), db().pushSubscription.deleteMany({ where: { userId: s.userId } }),
-    db().user.update({ where: { id: s.userId }, data: { email: `supprime-${s.userId}@jigi.invalid`, displayName: "Ancien membre", passwordHash: null, emailVerifiedAt: null, totpSecret: null, totpEnabledAt: null, recoveryCodes: [] } }),
+    db().user.update({ where: { id: s.userId }, data: { email: `supprime-${s.userId}@jigi.invalid`, phone: null, phoneVerifiedAt: null, displayName: "Ancien membre", passwordHash: null, emailVerifiedAt: null, totpSecret: null, totpEnabledAt: null, recoveryCodes: [] } }),
   ]);
 }
