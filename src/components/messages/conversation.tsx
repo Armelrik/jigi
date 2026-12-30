@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, BarChart3, Check, Clock, CornerUpLeft, Hash, Info, Lock, LogOut, Megaphone, MessageCircle, Paperclip, Pencil, Phone, Pin, PinOff, Plus, SendHorizontal, SmilePlus, Trash2, UserPlus, Users, Video, X } from "lucide-react";
 import { Avatar, Empty, ErrorNote, GroupIcon, Modal } from "@/components/ui";
-import { useApp, useConversations, usePeople } from "@/components/shell/context";
+import { useApp, useChatPath, useConversations, usePeople } from "@/components/shell/context";
 import { FILES_PER_MESSAGE } from "@/domain/files";
 import { messageParts, plainText } from "@/domain/text";
 import { api, message as errorText } from "@/lib/api";
@@ -25,10 +25,10 @@ import { t } from "@/lib/i18n";
 const EMOJI = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
 const Body = ({ body }: { body: string }) => <>{messageParts(body).map((p, i) => p.type === "text" ? <Fragment key={i}>{p.value}</Fragment> : p.type === "mention" ? <span key={i} className="rounded bg-tint px-1 font-medium text-link">@{p.value}</span> : <a key={i} href={p.value} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-link underline">{p.value}</a>)}</>;
 
-export function Conversation({ id }: { id: string }) {
-  const { me } = useApp(), { data: convs, mutate } = useConversations(), { data: people = [] } = usePeople(), router = useRouter();
+export function Conversation({ id, draft = "" }: { id: string; /** Texte déjà posé dans le champ de saisie. */ draft?: string }) {
+  const { me, volet } = useApp(), to = useChatPath(), { data: convs, mutate } = useConversations(), { data: people = [] } = usePeople(), router = useRouter();
   const conv = convs?.find((c) => c.id === id), msgs = useMessages(id);
-  const [reply, setReply] = useState<MessageDto | null>(null), [info, setInfo] = useState(false), [grouping, setGrouping] = useState(false), [error, setError] = useState(""), [again, setAgain] = useState("");
+  const [reply, setReply] = useState<MessageDto | null>(null), [info, setInfo] = useState(false), [grouping, setGrouping] = useState(false), [error, setError] = useState(""), [again, setAgain] = useState(draft);
   const scroller = useRef<HTMLDivElement>(null), stick = useRef(true), keep = useRef<number | null>(null);
   const last = msgs.messages.at(-1)?.seq ?? 0;
 
@@ -44,14 +44,18 @@ export function Conversation({ id }: { id: string }) {
 
   if (convs && !conv) return <div className="grid flex-1 place-items-center"><Empty icon={MessageCircle} title={t("Conversation introuvable")}>{t("Elle n'existe pas ou vous n'y avez plus accès.")}</Empty></div>;
   const act = async (fn: () => Promise<unknown>) => { setError(""); try { await fn(); await msgs.pull(); await mutate(); } catch (e) { setError(errorText(e)); } };
-  const call = (audioOnly: boolean) => act(async () => { const { meeting } = await api<{ meeting: MeetingDto }>("/meetings", "POST", { kind: "CALL", conversationId: id, audioOnly }); router.push(`/r/${meeting.code}`); });
+  const call = (audioOnly: boolean) => {
+    // Dans le volet, l'appel s'ouvre à côté ; l'onglet est créé pendant le clic, sinon le navigateur le bloque.
+    const tab = volet ? window.open("", "_blank") : null; if (tab) tab.opener = null;
+    return act(async () => { try { const { meeting } = await api<{ meeting: MeetingDto }>("/meetings", "POST", { kind: "CALL", conversationId: id, audioOnly }), url = `/r/${meeting.code}`; if (tab) tab.location.replace(`${location.origin}${url}`); else router.push(url); } catch (e) { tab?.close(); throw e; } });
+  };
   const members = conv ? conv.memberIds.map((m) => people.find((p) => p.id === m)).filter((p): p is Person => !!p) : [];
   const other = conv?.kind === "DM" ? members.find((m) => m.id !== me.membershipId) ?? members[0] : undefined;
 
   return (<>
     <section className="flex min-w-0 flex-1 flex-col bg-surface" aria-label={conv?.name}>
       <header className="flex h-[72px] shrink-0 items-center gap-2 border-b border-line px-3 md:px-6">
-        <Link href="/messages" className="icon-btn md:hidden" aria-label={t("Retour aux conversations")}><ArrowLeft className="h-5 w-5" /></Link>
+        <Link href={to.list} className={cn("icon-btn", !volet && "md:hidden")} aria-label={t("Retour aux conversations")}><ArrowLeft className="h-5 w-5" /></Link>
         {other && <Avatar name={other.name} id={other.id} presence={other.presence} size={40} />}{conv?.kind === "GROUP" && <GroupIcon />}
         <div className="min-w-0 flex-1"><h1 className="flex items-center gap-1.5 truncate font-display text-lg font-bold">{conv?.kind === "CHANNEL" && (conv.visibility === "PRIVATE" ? <Lock className="h-4 w-4 shrink-0" /> : <Hash className="h-5 w-5 shrink-0" />)}<span className="truncate">{conv?.name}</span></h1>
           <p className="truncate text-xs text-ink-muted">{conv && conv.kind !== "DM" ? <>{members.length}{" "}{t("membre")}{members.length > 1 ? "s" : ""}{conv.topic && ` · ${conv.topic}`}</> : other?.title}</p></div>
@@ -78,12 +82,12 @@ export function Conversation({ id }: { id: string }) {
       </div>
     </section>
     {grouping && other && <NewConversation start={[other.id]} onClose={() => setGrouping(false)} />}
-    {info && conv && <ChannelInfo conv={conv} members={members} people={people} me={me.membershipId} act={act} onClose={() => setInfo(false)} onLeft={() => router.push("/messages")} />}
+    {info && conv && <ChannelInfo conv={conv} members={members} people={people} me={me.membershipId} act={act} onClose={() => setInfo(false)} onLeft={() => router.push(to.list)} />}
   </>);
 }
 
 function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m: MessageDto; me: string; people: Person[]; canModerate: boolean; joined: boolean; grouped: boolean; onReply: () => void; act: (fn: () => Promise<unknown>) => Promise<void> }) {
-  const [editing, setEditing] = useState<string | null>(null), [picker, setPicker] = useState(false), [open, setOpen] = useState(false), [confirm, setConfirm] = useState(false);
+  const { volet } = useApp(), [editing, setEditing] = useState<string | null>(null), [picker, setPicker] = useState(false), [open, setOpen] = useState(false), [confirm, setConfirm] = useState(false);
   const own = m.senderId === me, names = (ids: string[]) => ids.map((i) => (i === me ? t("Vous") : people.find((p) => p.id === i)?.name ?? t("Ancien membre"))).join(", ");
   const tool = "grid h-8 w-8 place-items-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-ink";
   return (
@@ -96,7 +100,7 @@ function Row({ m, me, people, canModerate, joined, grouped, onReply, act }: { m:
         {m.report && <ReportInfo r={m.report} sentAt={m.createdAt} />}
         {m.replyTo && <p className="mb-1 truncate border-l-2 border-brand-400 pl-2 text-xs text-ink-muted"><b className="font-semibold">{m.replyTo.name}</b> {m.replyTo.excerpt}</p>}
         {m.deleted ? <p className="text-sm italic text-ink-muted">{t("Message supprimé")}</p>
-          : m.call ? <div className="inline-flex items-center gap-3 rounded-2xl border border-line px-4 py-3">{m.call.audioOnly ? <Phone className="h-5 w-5 text-link" /> : <Video className="h-5 w-5 text-link" />}<span className="text-sm font-semibold">{t(m.body)}<span className="block text-xs font-normal text-ink-muted">{m.call.live ? t("En cours") : t("Terminé")}</span></span>{m.call.live && <a className="btn-primary px-3 py-2" href={`/r/${m.call.code}`}>{t("Rejoindre")}</a>}</div>
+          : m.call ? <div className="inline-flex items-center gap-3 rounded-2xl border border-line px-4 py-3">{m.call.audioOnly ? <Phone className="h-5 w-5 text-link" /> : <Video className="h-5 w-5 text-link" />}<span className="text-sm font-semibold">{t(m.body)}<span className="block text-xs font-normal text-ink-muted">{m.call.live ? t("En cours") : t("Terminé")}</span></span>{m.call.live && <a className="btn-primary px-3 py-2" href={`/r/${m.call.code}`} target={volet ? "_blank" : undefined}>{t("Rejoindre")}</a>}</div>
           : editing !== null ? <form className="flex max-w-[680px] gap-2" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void act(() => api(`/messages/${m.id}`, "PATCH", { body: editing })).then(() => setEditing(null)); }}><textarea className="field" rows={2} autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} aria-label={t("Modifier le message")} /><button className="icon-btn" aria-label={t("Enregistrer")}><Check className="h-5 w-5" /></button><button type="button" className="icon-btn" onClick={() => setEditing(null)} aria-label={t("Annuler")}><X className="h-5 w-5" /></button></form>
           : m.poll ? <PollCard m={m} canVote={joined} canClose={own || canModerate} names={names} act={act} />
           : m.body && <p className="inline-block max-w-[min(100%,680px)] whitespace-pre-wrap break-words rounded-2xl bg-surface-muted px-4 py-2.5 text-[15px] leading-relaxed"><Body body={m.body} />{m.edited && <span className="ml-1 text-xs text-ink-muted">{t("(modifié)")}</span>}</p>}

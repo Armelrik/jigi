@@ -5,12 +5,13 @@ import { planFromKudi } from "@/domain/plans";
 import type { Role } from "@/domain/roles";
 import { audit } from "./audit";
 import { unseal } from "./crypto";
-import { db, withLookup, withTenant } from "./db";
+import { db, withLookup, withTenant, withUser } from "./db";
 import { kudiConfig } from "./env";
 import { addMember, createOrganization } from "./org";
 import { pageLang } from "./i18n";
 import { evictMember } from "./meetings";
-import { openSession } from "./session";
+import { listConversations } from "./chat";
+import { currentSession, openSession, type AppSession } from "./session";
 
 /**
  * Entrée depuis Kudi. Jigi envoie la personne chez Kudi avec un `state` aléatoire ; Kudi vérifie sa session et renvoie
@@ -25,6 +26,8 @@ const Pass = z.object({
 export type KudiPass = z.infer<typeof Pass>;
 export const STATE_COOKIE = "jigi_kudi_state";
 export const PENDING_COOKIE = "jigi_kudi_pending";
+/** Page du volet demandée par Kudi, gardée le temps de la connexion. */
+export const VOLET_COOKIE = "jigi_kudi_volet";
 
 export function readPass(raw: string): KudiPass | null {
   const c = kudiConfig();
@@ -80,6 +83,50 @@ export async function enterFromKudi(p: KudiPass, currentUserId: string | null, a
   catch (e) { if ((e as { code?: string }).code === "member_limit") return { ok: false, reason: "limit" }; throw e; }
   await openSession(userId, org.id);
   return { ok: true };
+}
+
+/** Espaces Jigi déjà ouverts par cette personne et pas encore reliés : seul le propriétaire peut les relier. */
+export async function linkable(userId: string) {
+  const mine = await withUser(userId, (tx) => tx.membership.findMany({ where: { userId, status: "ACTIVE", role: "OWNER" }, select: { tenantId: true } }));
+  return withUser(userId, (tx) => tx.organization.findMany({ where: { id: { in: mine.map((m) => m.tenantId) }, kudiTenantId: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }));
+}
+/** Relie un espace existant à l'organisation Kudi, avec ses messages et ses membres. `ok: false` : déjà relié ailleurs, ou pas propriétaire. */
+export async function linkFromKudi(p: KudiPass, userId: string, orgId: string): Promise<boolean> {
+  if (!p.user.admin || !(await linkable(userId)).some((o) => o.id === orgId)) return false;
+  if (await withLookup(p.tenant.id, (tx) => tx.organization.findFirst({ where: { kudiTenantId: p.tenant.id }, select: { id: true } }))) return false;
+  const known = await db().externalIdentity.findUnique({ where: { issuer_subject: { issuer: "kudi", subject: p.user.id } } });
+  if (known && known.userId !== userId) return false;
+  await withTenant(orgId, async (tx) => {
+    if (!known) await tx.externalIdentity.create({ data: { userId, issuer: "kudi", subject: p.user.id } });
+    if (!(await tx.organization.updateMany({ where: { id: orgId, kudiTenantId: null }, data: { kudiTenantId: p.tenant.id } })).count) throw new Error("espace déjà relié");
+    await tx.organization.updateMany({ where: { id: orgId, planGranted: false }, data: { plan: planFromKudi(p.plan, p.option), memberLimit: p.maxUsers } });
+    await audit(tx, { tenantId: orgId, actorId: userId, action: "organization.kudi_link", target: orgId });
+  });
+  await openSession(userId, orgId);
+  return true;
+}
+
+/** Vrai si la session ouverte dans ce navigateur est bien celle de cette personne Kudi, dans l'espace relié. */
+export async function sameAsKudi(tenantId: string, kudiUserId: string): Promise<boolean> {
+  const s = await currentSession(); if (!s?.kudiLinked) return false;
+  const [org, who] = await Promise.all([withTenant(s.tenantId, (tx) => tx.organization.findUnique({ where: { id: s.tenantId }, select: { kudiTenantId: true } })), db().externalIdentity.findUnique({ where: { issuer_subject: { issuer: "kudi", subject: kudiUserId } }, select: { userId: true } })]);
+  return org?.kudiTenantId === tenantId && who?.userId === s.userId;
+}
+
+/** Compteur affiché dans Kudi : un nombre, jamais un contenu. Jeton chiffré par Kudi, valable une minute. */
+const Count = z.object({ v: z.literal(1), kind: z.literal("unread"), exp: z.number(), tenantId: z.uuid(), userId: z.uuid() });
+export async function unreadForKudi(raw: string): Promise<{ joined: boolean; unread: number; mentions: number } | null> {
+  const c = kudiConfig(), r = c && Count.safeParse(unseal(raw, c.secret));
+  if (!r?.success || r.data.exp * 1000 < Date.now()) return null;
+  const none = { joined: false, unread: 0, mentions: 0 }, { tenantId, userId } = r.data;
+  const [org, who] = await Promise.all([withLookup(tenantId, (tx) => tx.organization.findFirst({ where: { kudiTenantId: tenantId }, select: { id: true } })), db().externalIdentity.findUnique({ where: { issuer_subject: { issuer: "kudi", subject: userId } }, select: { userId: true } })]);
+  if (!org || !who) return none;
+  return withTenant(org.id, async (tx) => {
+    const m = await tx.membership.findUnique({ where: { tenantId_userId: { tenantId: org.id, userId: who.userId } }, select: { id: true, role: true, status: true } });
+    if (m?.status !== "ACTIVE") return none;
+    const list = (await listConversations(tx, { tenantId: org.id, userId: who.userId, membershipId: m.id, role: m.role, locale: "fr" } as AppSession)).filter((x) => x.joined);
+    return { joined: true, unread: list.reduce((n, x) => n + x.unread, 0), mentions: list.reduce((n, x) => n + x.mentions, 0) };
+  });
 }
 
 /** Ordre de suspension envoyé par Kudi : chiffré avec le secret partagé, valable 5 minutes. */

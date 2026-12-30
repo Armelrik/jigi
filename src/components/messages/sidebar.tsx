@@ -4,20 +4,20 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Hash, Lock, Plus, Search } from "lucide-react";
 import { Avatar, Badge, GroupIcon } from "@/components/ui";
-import { useApp, useConversations, usePeople, useTeams } from "@/components/shell/context";
+import { useApp, useChatPath, useConversations, usePeople, useTeams } from "@/components/shell/context";
 import { cn } from "@/lib/cn";
 import type { ConversationDto } from "@/lib/types";
 import { t } from "@/lib/i18n";
 import { NewConversation } from "./new-conversation";
 
 export function ConversationList({ className }: { className?: string }) {
-  const { id } = useParams<{ id?: string }>(), { me } = useApp(), { data } = useConversations(), { data: people = [] } = usePeople(), { data: teams = [] } = useTeams(), [q, setQ] = useState(""), [creating, setCreating] = useState(false);
+  const { id } = useParams<{ id?: string }>(), { me, volet } = useApp(), to = useChatPath(), { data } = useConversations(), { data: people = [] } = usePeople(), { data: teams = [] } = useTeams(), [q, setQ] = useState(""), [creating, setCreating] = useState(false);
   const match = (data ?? []).filter((c) => c.name.toLowerCase().includes(q.toLowerCase()));
   const channels = match.filter((c) => c.kind === "CHANNEL").sort((a, b) => Number(b.joined) - Number(a.joined) || a.name.localeCompare(b.name)), dms = match.filter((c) => c.kind !== "CHANNEL");
   const row = (c: ConversationDto) => {
     const other = c.kind === "DM" ? people.find((p) => p.id === (c.memberIds.find((m) => m !== me.membershipId) ?? me.membershipId)) : undefined;
     return (
-      <Link key={c.id} href={`/messages/${c.id}`} aria-current={id === c.id ? "page" : undefined} className={cn("flex items-center gap-3 rounded-lg px-3 text-sm", c.kind !== "CHANNEL" ? "py-2" : "py-2.5", id === c.id ? "bg-tint font-semibold text-link" : "hover:bg-surface-muted", c.unread > 0 && "font-semibold", !c.joined && "text-ink-muted")}>
+      <Link key={c.id} href={to.one(c.id)} aria-current={id === c.id ? "page" : undefined} className={cn("flex items-center gap-3 rounded-lg px-3 text-sm", c.kind !== "CHANNEL" ? "py-2" : "py-2.5", id === c.id ? "bg-tint font-semibold text-link" : "hover:bg-surface-muted", c.unread > 0 && "font-semibold", !c.joined && "text-ink-muted")}>
         {c.kind === "DM" ? <Avatar name={c.name} id={other?.id} presence={other?.presence ?? "offline"} size={34} /> : c.kind === "GROUP" ? <GroupIcon size={34} /> : c.visibility === "PRIVATE" ? <Lock className="h-4 w-4" /> : <Hash className="h-4 w-4" />}
         <span className="min-w-0 flex-1 truncate">{c.name}</span><Badge n={c.unread} strong={c.mentions > 0 || c.kind !== "CHANNEL"} />
       </Link>
@@ -31,7 +31,7 @@ export function ConversationList({ className }: { className?: string }) {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         <h2 className="px-3 pb-1 pt-3 text-sm font-semibold text-ink-muted">{t("Canaux")}</h2>{channels.filter((c) => !teams.some((x) => x.id === c.teamId)).map(row)}
-        {teams.map((x) => ({ x, list: channels.filter((c) => c.teamId === x.id) })).filter((g) => g.list.length).map(({ x, list }) => <div key={x.id} role="group" aria-label={x.name}><h2 className="mt-3 px-3 pb-1 pt-1 text-sm font-semibold text-ink-muted"><Link href={`/equipes/${x.id}`} className="block truncate hover:underline">{x.name}</Link></h2>{list.map(row)}</div>)}
+        {teams.map((x) => ({ x, list: channels.filter((c) => c.teamId === x.id) })).filter((g) => g.list.length).map(({ x, list }) => <div key={x.id} role="group" aria-label={x.name}><h2 className="mt-3 px-3 pb-1 pt-1 text-sm font-semibold text-ink-muted">{volet ? x.name : <Link href={`/equipes/${x.id}`} className="block truncate hover:underline">{x.name}</Link>}</h2>{list.map(row)}</div>)}
         <h2 className="mt-3 border-t border-line px-3 pb-1 pt-4 text-sm font-semibold text-ink-muted">{t("Discussions")}</h2>{dms.map(row)}
         {data && !dms.length && <p className="px-3 py-2 text-sm text-ink-muted">{t("Écrivez à un collègue avec « Nouveau ».")}</p>}
       </div>

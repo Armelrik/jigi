@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { MessageCircle } from "lucide-react";
-import { useApp, useConversations, usePeople } from "@/components/shell/context";
+import { useApp, useConversations, usePeople, useChatPath } from "@/components/shell/context";
 import { Avatar, ErrorNote, Field, Modal } from "@/components/ui";
 import { api, message } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -13,7 +13,8 @@ type Tab = "DM" | "GROUP" | "CHANNEL";
 export function NewConversation({ onClose, start }: { onClose: () => void; start?: string[] }) {
   const { me } = useApp(), { data: people = [] } = usePeople(), { mutate } = useConversations(), router = useRouter();
   const [tab, setTab] = useState<Tab>(start ? "GROUP" : "DM"), [name, setName] = useState(""), [topic, setTopic] = useState(""), [priv, setPriv] = useState(false), [picked, setPicked] = useState<string[]>(start ?? []), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const create = async (body: object) => { setBusy(true); setError(""); try { const { id } = await api<{ id: string }>("/conversations", "POST", body); await mutate(); onClose(); router.push(`/messages/${id}`); } catch (e) { setError(message(e)); setBusy(false); } };
+  const to = useChatPath();
+  const create = async (body: object) => { setBusy(true); setError(""); try { const { id } = await api<{ id: string }>("/conversations", "POST", body); await mutate(); onClose(); router.push(to.one(id)); } catch (e) { setError(message(e)); setBusy(false); } };
   const others = people.filter((p) => p.id !== me.membershipId);
   return (
     <Modal title={t("Nouvelle conversation")} onClose={onClose}>
