@@ -17,7 +17,7 @@ import { emailEnabled, sendEmail } from "./email";
 import { meetingUrl } from "./env";
 import { ApiError, forbidden, notFound, rateLimit } from "./http";
 import { applyRights, closeRoom, joinToken, kick, lowerHands, mediaEnabled, openRoom, silence, stopCapture, type Rights, rename } from "./media";
-import { pushMeeting } from "./push";
+import { pushCallOver, pushMeeting, stopRinging } from "./push";
 import { memberChannel, publish } from "./realtime";
 import { closeRecordings, recordingReady } from "./recordings";
 import { logoInline } from "./pictures";
@@ -247,6 +247,7 @@ export async function joinMeeting(code: string, s: AppSession | null, guestName?
       await tx.meeting.update({ where: { id: m.id }, data: { state: "LIVE", startedAt: new Date() } });
       await audit(tx, { tenantId: m.tenantId, actorId: s?.userId ?? null, action: "meeting.start", target: m.id });
     }
+    if (m.kind === "CALL" && member && !host) stopRinging(member.userId, m.id);
     return { a, m, open: true, plan };
   });
   if (!r.open) return { state: "waiting" };
@@ -294,6 +295,7 @@ async function finish(tx: Tx, m: Meeting) {
   await tx.attendee.updateMany({ where: { meetingId: m.id, state: "WAITING" }, data: { state: "DENIED" } });
   await closeRecordings(tx, m.id); // la fermeture de la salle termine la capture
   await refreshCall(tx, m.tenantId, m.id);
+  if (m.kind === "CALL") pushCallOver(m.tenantId, m.id);
   return done;
 }
 

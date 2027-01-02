@@ -14,6 +14,7 @@ import { dayLabel, plain, time } from "@/format";
 import { dropThread, epoch, keepThread, recallThread } from "@/offline";
 import { ReportInfo } from "@/report";
 import { outbox, saveOutbox, type Draft } from "@/outbox";
+import { useViewing } from "@/notify";
 import { Pins } from "@/pins";
 import { PollCard } from "@/poll";
 import { ScheduledBar, usePlanned } from "@/scheduled";
@@ -32,6 +33,7 @@ export default function Conversation() {
   const [saved] = useState(() => recallThread(id)), [items, setItems] = useState<Map<string, MessageDto>>(() => new Map(saved?.messages.map((x) => [x.id, x]))), [drafts, setDrafts] = useState<Draft[]>(() => outbox().filter((d) => d.conversationId === id)), [text, setText] = useState(""), [error, setError] = useState(""), [more, setMore] = useState(false), [fresh, setFresh] = useState(false), [voice, setVoice] = useState<"" | "recording" | "sending">("");
   const { data: convs } = usePoll<ConversationDto[]>("/conversations", 60_000), { data: people = [] } = usePoll<Person[]>("/members", 120_000), conv = convs?.find((x) => x.id === id), joined = conv?.joined ?? true;
   const [plus, setPlus] = useState(false), [announce, setAnnounce] = useState(false), [menu, setMenu] = useState<MessageDto | null>(null);
+  useViewing(id);
   usePlanned(id, () => setText(""));
   const rev = useRef<number | null>(null), pulling = useRef(false), sending = useRef(false), read = useRef(0);
   const merge = (list: MessageDto[]) => setItems((old) => { const n = new Map(old); let any = false; for (const x of list) { const o = n.get(x.id); if (!o || o.rev <= x.rev) { n.set(x.id, x); any = true; } } return any ? n : old; });
@@ -87,7 +89,7 @@ export default function Conversation() {
   const older = async () => { const min = sorted[sorted.length - 1]?.seq; if (!more || !min) return; setMore(false); try { const p = await api<MessagePage>(`/conversations/${id}/messages?before=${min}`); merge(p.messages); setMore(p.hasMore); } catch { setMore(true); } };
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={header}>
-      <Stack.Screen options={{ title: `${channel ? "# " : ""}${name ?? ""}`, headerRight: () => <View style={{ flexDirection: "row", gap: 20 }}><Pressable accessibilityLabel={t("Appel audio")} hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: true })}><Ionicons name="call-outline" size={23} color={BRAND} /></Pressable><Pressable accessibilityLabel={t("Appel vidéo")} hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: false })}><Ionicons name="videocam-outline" size={25} color={BRAND} /></Pressable></View> }} />
+      <Stack.Screen options={{ title: `${channel || conv?.kind === "CHANNEL" ? "# " : ""}${name ?? conv?.name ?? ""}`, headerRight: () => <View style={{ flexDirection: "row", gap: 20 }}><Pressable accessibilityLabel={t("Appel audio")} hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: true })}><Ionicons name="call-outline" size={23} color={BRAND} /></Pressable><Pressable accessibilityLabel={t("Appel vidéo")} hitSlop={10} onPress={() => void startMeeting({ kind: "CALL", conversationId: id, audioOnly: false })}><Ionicons name="videocam-outline" size={25} color={BRAND} /></Pressable></View> }} />
       {!!error && <Notice>{error}</Notice>}
       <Pins id={id} joined={joined} act={act} mark={sorted.filter((m) => m.pinned).map((m) => m.id).join()} />
       <FlatList inverted data={rows} keyExtractor={(r) => r.key} onEndReached={() => void older()} contentContainerStyle={{ padding: 14, gap: 4 }} keyboardShouldPersistTaps="handled" renderItem={({ item: r, index }) => {

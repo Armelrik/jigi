@@ -25,3 +25,16 @@ export function allowedPushEndpoint(raw: string, testOrigin?: string): boolean {
   if (testOrigin && u.origin === testOrigin) return true;
   return u.protocol === "https:" && !u.port && !u.username && !u.password && HOSTS.some((h) => h.test(u.hostname));
 }
+
+export type PushTarget = { org: string; to: "call" | "conversation" | "meeting"; id: string } | { org: string; to: "agenda" | "daily" | "messages" | "home" };
+/** Adresse portée par une notification (/ouvrir?espace=…&vers=…), traduite en écran de l'application. */
+export function pushTarget(url: string | undefined): PushTarget | null {
+  const q = new Map((url?.split("?")[1] ?? "").split("&").map((x) => x.split("=").map(decodeURIComponent) as [string, string])), org = q.get("espace") ?? "", to = q.get("vers") ?? "";
+  const hit = (re: RegExp) => re.exec(to)?.[1];
+  const call = hit(/^\/r\/([\w-]{22})$/), conversation = hit(/^\/messages\/([0-9a-f-]{36})$/), meeting = hit(/^\/reunions\/([0-9a-f-]{36})$/);
+  if (!org) return null;
+  if (call) return { org, to: "call", id: call };
+  if (conversation) return { org, to: "conversation", id: conversation };
+  if (meeting) return { org, to: "meeting", id: meeting };
+  return { org, to: to === "/reunions" ? "agenda" : to === "/daily" ? "daily" : to === "/messages" ? "messages" : "home" };
+}

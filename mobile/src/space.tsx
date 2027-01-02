@@ -11,7 +11,7 @@ import { Sheet, SheetRow } from "@/sheet";
 import { Notice, T, useColors } from "@/ui";
 
 /** Les envois en attente appartiennent à la société affichée : on prévient avant de les perdre. */
-function guarded(go: () => void) {
+export function guarded(go: () => void) {
   if (!pending().length && !outbox().length) return go();
   Alert.alert(t("Des envois attendent encore"), t("Les messages et rapports pas encore envoyés seront effacés si vous changez de société."), [{ text: t("Annuler"), style: "cancel" }, { text: t("Changer quand même"), style: "destructive", onPress: go }]);
 }

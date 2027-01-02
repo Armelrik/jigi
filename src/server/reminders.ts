@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { localDay, weekday, zonedInstant } from "@/domain/daily";
 import { wantsPush } from "@/domain/notify";
 import { withTenant } from "./db";
-import { link, pushConfig, sendPush, type Send } from "./push";
+import { link, pushEnabled, sendPush, type Send } from "./push";
 
 const MIN = 60_000, last = new Map<string, number>();
 /**
@@ -11,7 +11,7 @@ const MIN = 60_000, last = new Map<string, number>();
  * de l'organisation les déclenche, au plus une fois par minute et par serveur. La base garantit l'envoi unique.
  */
 export function remindLater(tenantId: string) {
-  if (!pushConfig() || Date.now() - (last.get(tenantId) ?? 0) < MIN) return;
+  if (!pushEnabled() || Date.now() - (last.get(tenantId) ?? 0) < MIN) return;
   if (last.size > 5000) last.clear();
   last.set(tenantId, Date.now());
   after(async () => { try { await sendPush(await due(tenantId)); } catch (e) { console.error(JSON.stringify({ at: "reminders", error: (e as Error).name })); } });

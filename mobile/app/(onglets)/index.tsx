@@ -6,6 +6,7 @@ import { PendingAnnouncements } from "@/announce";
 import { ActionCard } from "@/action";
 import { usePending } from "@/field";
 import { startMeeting } from "@/call";
+import { NotificationCard } from "@/notify-card";
 import { MeetingCard } from "@/meeting";
 import { useSession } from "@/session";
 import { SpaceButton } from "@/space";
@@ -22,6 +23,7 @@ export default function Home() {
       <Button title={t("Nouvelle réunion")} onPress={() => void startMeeting({ kind: "INSTANT" })} />
       <Button tone="soft" title={t("Planifier une réunion")} onPress={() => router.push("/planifier")} />
       <Button tone="soft" title={waiting ? t`Rapport de terrain (${waiting} en attente)` : t("Rapport de terrain")} onPress={() => router.push("/terrain")} />
+      <NotificationCard />
       <PendingAnnouncements />
       <T size={18} bold style={{ marginTop: 10 }}>{t("Réunions à venir")}</T>
       {!!m.error && <Notice>{m.error}</Notice>}

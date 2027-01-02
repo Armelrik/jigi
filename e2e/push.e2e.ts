@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { createDecipheriv, createECDH, hkdfSync, randomBytes, randomUUID } from "node:crypto";
+import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, randomUUID, verify } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { after, before, test } from "node:test";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { chromium, type Browser } from "playwright";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { pushTarget } from "../src/domain/notify";
 import { BASE, Client, PASSWORD, invited, owner } from "./client";
 
 /** Service de notification simulé (PUSH_TEST_ORIGIN), qui déchiffre comme le ferait un navigateur. */
@@ -22,7 +23,17 @@ class Device {
   async next(n = 1) { for (let i = 0; i < 60 && this.got.length < n; i++) await new Promise((r) => setTimeout(r, 50)); assert.equal(this.got.length, n); return this.got[n - 1]!; }
 }
 const devices = new Map<string, Device>(), quiet = () => new Promise((r) => setTimeout(r, 700)), msg = (body: string) => ({ clientId: randomUUID(), body });
-const server = createServer((q, r) => { const c: Buffer[] = []; q.on("data", (x) => c.push(x)); q.on("end", () => { const d = devices.get(q.url!.slice(1)); if (d && d.status < 300) d.got.push({ ...d.open(Buffer.concat(c)), headers: q.headers }); r.writeHead(d?.status ?? 404).end(); }); });
+/** Téléphone Android, joint par un Firebase simulé au même endroit. */
+interface Call { data: Record<string, string>; priority: string; ttl: string }
+class Phone { token = `${randomUUID()}:APA91b-essai`; got: Call[] = []; status = 200; async next(n = 1) { for (let i = 0; i < 60 && this.got.length < n; i++) await new Promise((r) => setTimeout(r, 50)); assert.equal(this.got.length, n); return this.got[n - 1]!; } }
+const phones = new Map<string, Phone>();
+function firebase(url: string, auth: string | undefined, body: string) {
+  if (url === "/token") { const [h, p, s] = new URLSearchParams(body).get("assertion")!.split("."), a = JSON.parse(process.env.FCM_SERVICE_ACCOUNT!); assert.ok(verify("RSA-SHA256", Buffer.from(`${h}.${p}`), createPublicKey(a.private_key), Buffer.from(s!, "base64url"))); return { status: 200, out: { access_token: "jeton-essai", expires_in: 3600 } }; }
+  const { message: m } = JSON.parse(body), phone = phones.get(m.token); if (auth !== "Bearer jeton-essai" || !phone) return { status: 404, out: {} };
+  if (phone.status === 200) phone.got.push({ data: m.data, priority: m.android.priority, ttl: m.android.ttl }); return { status: phone.status, out: {} };
+}
+async function phone(c: Client) { const p = new Phone(); phones.set(p.token, p); await c.ok("POST", "/push", { token: p.token }); return p; }
+const server = createServer((q, r) => { const c: Buffer[] = []; q.on("data", (x) => c.push(x)); q.on("end", () => { if (q.url === "/token" || q.url!.startsWith("/v1/projects/")) { const f = firebase(q.url!, q.headers.authorization, Buffer.concat(c).toString()); return void r.writeHead(f.status, { "content-type": "application/json" }).end(JSON.stringify(f.out)); } const d = devices.get(q.url!.slice(1)); if (d && d.status < 300) d.got.push({ ...d.open(Buffer.concat(c)), headers: q.headers }); r.writeHead(d?.status ?? 404).end(); }); });
 async function device(c: Client) { const d = new Device(); devices.set(d.id, d); await c.ok("POST", "/push", { endpoint: d.endpoint, keys: d.keys }); return d; }
 let a: Client, m: Client, general: string, dm: string, mid: string, tenant: string, browser: Browser;
 before(async () => {
@@ -49,6 +60,25 @@ test("groupe : alerte comme une discussion privée, avec le nom du groupe", asyn
 test("réunions : invitation, modification, annulation", async () => {
   const d = await device(m), startAt = new Date(Date.now() + 86_400_000).toISOString(), { meeting } = await a.ok("POST", "/meetings", { kind: "SCHEDULED", title: "Budget", startAt, durationMin: 30, inviteeIds: [mid] });
   assert.match((await d.next()).title, /invitation/); await a.ok("PATCH", `/meetings/${meeting.id}`, { title: "Budget 2" }); assert.match((await d.next(2)).title, /modifiée/); await a.ok("DELETE", `/meetings/${meeting.id}`); assert.match((await d.next(3)).title, /annulée/);
+});
+test("téléphone Android : message, appel qui sonne, réponse ailleurs, appel manqué, canal sans sonnerie, application désinstallée", async () => {
+  const x = await invited(a, "Salif Android"), y = await invited(a, "Rokia Android"), ids = await Promise.all([x, y].map(async (c) => (await c.ok("GET", "/me")).membershipId)), p = await phone(x), q = await phone(y);
+  assert.equal((await x.ok("GET", "/push")).android, true); assert.equal((await x.call("POST", "/push", { token: "a/../b" })).status, 422); assert.equal((await new Client().call("POST", "/push", { token: p.token })).status, 401);
+  const d = (await a.ok("POST", "/conversations", { kind: "DM", memberId: ids[0] })).id; await a.ok("POST", `/conversations/${d}/messages`, msg("secret"));
+  const one = await p.next(); assert.deepEqual([one.data.title, one.data.message, one.data.channelId, one.data.tag, one.priority], ["Awa Koné", "Nouveau message", "messages", d, "HIGH"]); assert.ok(!JSON.stringify(one).includes("secret"));
+  const call = async (conversationId: string) => (await a.ok("POST", "/meetings", { kind: "CALL", conversationId, audioOnly: true })).meeting, end = async (m: { id: string; code: string }) => a.ok("POST", `/meetings/${m.id}/control`, { action: "end" });
+  // Seul : la sonnerie, puis l'appel manqué à la même place.
+  const c1 = await call(d); await a.ok("POST", `/rooms/${c1.code}`, {}); const ring = await p.next(2), tag = `appel:${c1.id}`;
+  assert.deepEqual([ring.data.title, ring.data.channelId, ring.data.categoryId, ring.data.tag, ring.priority, ring.ttl], ["Awa Koné", "appels", "appel", tag, "HIGH", "60s"]); assert.deepEqual(pushTarget(JSON.parse(ring.data.body!).url), { org: tenant, to: "call", id: c1.code });
+  await end(c1); const missed = await p.next(3); assert.deepEqual([missed.data.message, missed.data.channelId, missed.data.tag], ["Appel manqué", "manques", tag]); assert.deepEqual(pushTarget(JSON.parse(missed.data.body!).url), { org: tenant, to: "conversation", id: d });
+  // Groupe : Salif répond, son téléphone se tait ; à la fin, seule Rokia a manqué l'appel.
+  const g = (await a.ok("POST", "/conversations", { kind: "GROUP", name: "Chantier", memberIds: ids })).id, c2 = await call(g); await a.ok("POST", `/rooms/${c2.code}`, {}); assert.equal((await p.next(4)).data.title, "Awa Koné · Chantier"); assert.equal((await q.next()).data.channelId, "appels");
+  await x.ok("POST", `/rooms/${c2.code}`, {}); assert.deepEqual((await p.next(5)).data, { stop: `appel:${c2.id}`, body: JSON.stringify({ stop: `appel:${c2.id}` }) }); assert.equal(q.got.length, 1, "l'autre téléphone sonne encore");
+  await end(c2); assert.equal((await q.next(2)).data.message, "Appel manqué"); assert.equal((await p.next(6)).data.stop, `appel:${c2.id}`);
+  // Canal : une alerte ordinaire, sans sonnerie ni « appel manqué ».
+  const c3 = await call(general); await a.ok("POST", `/rooms/${c3.code}`, {}); assert.equal((await p.next(7)).data.channelId, "messages"); await end(c3); await quiet(); assert.equal(p.got.length, 7);
+  await x.ok("PATCH", "/me", { presence: "DND" }); const c4 = await call(d); await a.ok("POST", `/rooms/${c4.code}`, {}); await end(c4); await quiet(); assert.equal(p.got.length, 7, "ne pas déranger"); await x.ok("PATCH", "/me", { presence: "AUTO" });
+  assert.equal((await x.ok("POST", "/push/test", { endpoint: `fcm:${p.token}` })).sent, true); p.status = 404; await a.ok("POST", `/conversations/${d}/messages`, msg("x")); await quiet(); p.status = 200; await a.ok("POST", `/conversations/${d}/messages`, msg("x")); await quiet(); assert.equal(p.got.length, 8, "application désinstallée oubliée");
 });
 test("appareil : adresse interne refusée, abonnement expiré retiré, compte changé, déconnexion, membre retiré", async () => {
   const d = await device(m); for (const endpoint of ["http://169.254.169.254/x", "https://exemple.test/x", `${ORIGIN}.exemple.test/x`]) assert.equal((await m.call("POST", "/push", { endpoint, keys: d.keys })).status, 422);

@@ -13,7 +13,7 @@ Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les
 - **Agenda** : mois et semaine, réunions répétées, invitations, réponses, export ICS.
 - **Daily** : point d'équipe écrit ou vocal rattaché à un canal, récapitulatif relu avant publication (synthèse par IA facultative), actions confiées et suivies.
 - **Documents et fichiers joints** : 50 Mo au plus par fichier, aperçu des images, quota par offre. Stockage S3 privé, liens signés de courte durée.
-- **Notifications** : messages, mentions, appels, réunions et rappels, même application fermée. Le texte des messages n'y figure que si la personne le demande.
+- **Notifications** : messages, mentions, appels, réunions et rappels, même application fermée. Sur Android, un appel privé ou de groupe fait sonner le téléphone (Firebase). Le texte des messages n'y figure que si la personne le demande.
 - **Messages programmés** : une tâche planifiée (`vercel.json`, chaque minute, protégée par `CRON_SECRET`) lit des repères posés dans le stockage et n'interroge la base que lorsqu'un envoi est dû, pour la laisser en veille le reste du temps.
 - **Messages non lus** : si Brevo est configuré, une mention ou un message privé non lu donne un e-mail après 30 minutes, sans le texte des messages. Il est programmé chez Brevo dès l'envoi et annulé si la personne lit entre-temps.
 - **Console** (`/console`) : espaces, demandes d'offre, factures et réglages de facturation, pour les seules personnes inscrites par `DATABASE_URL=… pnpm operator <e-mail>` (`--retirer` pour fermer l'accès). Adresse confirmée et double authentification exigées. L'application peut lire la table `operators`, jamais l'écrire, et la base n'ouvre à la console que la liste des espaces et des membres : aucun message ni fichier.
@@ -32,7 +32,7 @@ Messagerie d'équipe et réunions vidéo pour les entreprises, pensées pour les
 
 ## Pile technique
 
-Next.js 15, React 19, TypeScript, Tailwind CSS 4, Prisma 7, PostgreSQL 16, LiveKit (WebRTC). Mobile : Expo. Facultatif : Ably (temps réel), Brevo (e-mails), Web Push (notifications).
+Next.js 15, React 19, TypeScript, Tailwind CSS 4, Prisma 7, PostgreSQL 16, LiveKit (WebRTC). Mobile : Expo. Facultatif : Ably (temps réel), Brevo (e-mails), Web Push et Firebase (notifications).
 
 ```
 src/domain      règles métier pures (offres, rôles, entrée en réunion)
@@ -65,7 +65,7 @@ L'enregistrement utilise le service Egress de LiveKit : il dépose les fichiers 
 | --- | --- |
 | `pnpm typecheck` | types |
 | `pnpm test` | règles métier et isolation en base |
-| `pnpm e2e` | API et parcours navigateur, avec Jigi et LiveKit démarrés, un stockage S3 de test et `PUSH_TEST_ORIGIN=http://localhost:3999` dans `.env` (jamais en production) |
+| `pnpm e2e` | API et parcours navigateur, avec Jigi et LiveKit démarrés, un stockage S3 de test et `PUSH_TEST_ORIGIN=http://localhost:3999` et un `FCM_SERVICE_ACCOUNT` d'essai (clé RSA quelconque) dans `.env` (jamais en production) |
 
 Les clés étrangères composées `(tenant_id, …)` sont écrites à la main dans la migration de sécurité. `prisma migrate dev` propose de les supprimer : relisez toujours une nouvelle migration avant de l'appliquer.
 
