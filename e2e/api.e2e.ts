@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { before, describe, test } from "node:test";
 import { AccessToken } from "livekit-server-sdk";
-import { createHash } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { seal } from "../src/server/crypto";
@@ -163,6 +162,18 @@ describe("entrée depuis Kudi", () => {
     await m.ok("POST", `/conversations/${gen}/messages`, { clientId: randomUUID(), body: "Secret du volet" }); const c = await count(); assert.deepEqual(c.body, { joined: true, unread: 1, mentions: 0 }); assert.equal((await count({ userId: randomUUID() })).body.joined, false);
     assert.equal((await count({ exp: 1 })).status, 401); assert.equal((await count({}, "z".repeat(40))).status, 401); assert.equal((await count({ kind: "suspend" })).status, 401);
     const again = await owner("Autre", "Autre espace"), mine = (await again.ok("GET", "/me")).org.id; const st = new URL((await again.raw("/kudi/demarrer")).headers.get("location")!).searchParams.get("state"); assert.ok(st); await enter(again, { tenant: { id: randomUUID(), name: "Z" }, user: { ...u, id: u.id } }); assert.equal((await again.call("POST", "/kudi/activate", { espace: mine })).status, 409, "identité Kudi déjà prise");
+  });
+  test("application : Kudi, choix de la société, code à usage unique lié au téléphone, puis changement de société", async () => {
+    const verifier = randomBytes(32).toString("base64url"), challenge = createHash("sha256").update(verifier).digest("base64url"), c = new Client(), u = { ...boss, id: randomUUID(), email: `${randomUUID()}@exemple.test` }, one = { id: randomUUID(), name: "Société Une" }, two = { id: randomUUID(), name: "Société Deux" };
+    const start = async (q: string) => new URL((await c.raw(`/kudi/demarrer${q}`)).headers.get("location")!), back = async (t: object, state: string) => new URL((await c.raw(`/kudi/retour?passe=${seal({ v: 1, jti: randomUUID(), state, exp: Math.floor(Date.now() / 1000) + 60, plan: null, option: false, maxUsers: null, tenant: t, user: u }, secret)}`)).headers.get("location")!).pathname;
+    const code = async () => decodeURIComponent(/jigi:\/\/kudi\?code=([\w.%-]+)/.exec(await (await c.raw("/kudi/application")).text())![1]!), swap = (code: string, v = verifier) => new Client().call("POST", "/auth/kudi", { code, verifier: v });
+    let loc = await start(`?app=${challenge}`); assert.equal(loc.searchParams.get("choisir"), "1"); loc = await start("?choisir=1"); // retour après connexion à Kudi : l'application reste attendue
+    assert.equal(await back(one, loc.searchParams.get("state")!), "/kudi/activer"); assert.match(await (await c.raw("/kudi/activer")).text(), /\/kudi\/application/); await c.ok("POST", "/kudi/activate", {});
+    const k = await code(); assert.equal((await swap(k, randomBytes(32).toString("base64url"))).status, 410, "autre téléphone"); const r = await swap(k); assert.equal(r.status, 200); assert.equal((await swap(k)).status, 410, "déjà servi"); assert.equal((await swap("a.b.c")).status, 410);
+    const app = async (path: string, init: RequestInit = {}) => (await fetch(`${BASE}/api/v1${path}`, { ...init, headers: { authorization: `Bearer ${r.body.token}`, "content-type": "application/json" } })).json(); assert.equal((await app("/me")).org.name, "Société Une");
+    loc = await start(`?app=${challenge}`); await back(two, loc.searchParams.get("state")!); await c.ok("POST", "/kudi/activate", {}); const me = await app("/me"); assert.equal(me.org.name, "Société Une", "le téléphone garde sa société"); assert.equal(me.orgs.length, 2);
+    await app("/me/organization", { method: "POST", body: JSON.stringify({ id: me.orgs.find((o: { name: string }) => o.name === "Société Deux").id }) }); assert.equal((await app("/me")).org.name, "Société Deux");
+    loc = await start("?choisir=web"); assert.equal(await back(one, loc.searchParams.get("state")!), "/", "site : pas d'application"); assert.equal((await start("")).searchParams.get("choisir"), null, "icône de Kudi : société déjà ouverte");
   });
   test("volet : entrée directe si c'est la même personne, sinon par Kudi, puis retour dans le volet", async () => {
     const t = { id: randomUUID(), name: "Volet" }, u = { ...boss, id: randomUUID(), email: `${randomUUID()}@exemple.test` }, c = new Client(), go = async (who = u.id, vers = "/volet/reunions?titre=Point") => (await c.raw(`/kudi/ouvrir?espace=${t.id}&personne=${who}&vers=${encodeURIComponent(vers)}`)).headers.get("location")!;

@@ -8,6 +8,7 @@ import { usePending } from "@/field";
 import { startMeeting } from "@/call";
 import { MeetingCard } from "@/meeting";
 import { useSession } from "@/session";
+import { SpaceButton } from "@/space";
 import { Button, Notice, T, useColors } from "@/ui";
 import { usePoll } from "@/use-poll";
 import { lang, t } from "@/i18n";
@@ -17,7 +18,7 @@ export default function Home() {
   const waiting = usePending().length;
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }} refreshControl={<RefreshControl refreshing={m.busy} onRefresh={() => { void m.refresh(); void a.load(); }} />}>
-      <View><T size={26} bold>{t("Bonjour")} {me?.user.name.split(" ")[0]},</T><T soft>{me?.org.name}</T></View>
+      <View><T size={26} bold>{t("Bonjour")} {me?.user.name.split(" ")[0]},</T><SpaceButton /></View>
       <Button title={t("Nouvelle réunion")} onPress={() => void startMeeting({ kind: "INSTANT" })} />
       <Button tone="soft" title={t("Planifier une réunion")} onPress={() => router.push("/planifier")} />
       <Button tone="soft" title={waiting ? t`Rapport de terrain (${waiting} en attente)` : t("Rapport de terrain")} onPress={() => router.push("/terrain")} />

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { API_URL, RequestError } from "@/api";
 import { COUNTRIES, guessCountry, looksLikePhone, toLogin } from "../../src/domain/phone";
+import { startKudi } from "@/kudi";
 import { Pick } from "@/pick";
 import { useSession } from "@/session";
 import { Button, Notice, T, useColors } from "@/ui";
@@ -23,7 +24,8 @@ export default function Login() {
         {mfa && <><T soft size={13}>{t("Entrez le code de votre application d’authentification, ou un code de secours.")}</T><TextInput style={field} value={code} onChangeText={setCode} placeholder={t("Code de vérification")} placeholderTextColor={c.soft} accessibilityLabel={t("Code de vérification")} autoCapitalize="none" autoComplete="one-time-code" autoFocus onSubmitEditing={go} /></>}
         {!!error && <Notice>{error}</Notice>}
         <Button title={busy ? t("Connexion…") : t("Se connecter")} onPress={go} disabled={busy || !email || !password || (mfa && !code)} />
-        <View style={{ gap: 10, marginTop: 6 }}><T style={{ color: c.link }} onPress={() => void Linking.openURL(`${API_URL}/mot-de-passe-oublie`)}>{t("Mot de passe oublié ?")}</T><T soft size={13}>{t("Vous entrez d’habitude par Kudi ? Choisissez d’abord un mot de passe Jigi avec « Mot de passe oublié ».")}</T></View>
+        <Button tone="soft" title={t("Continuer avec Kudi")} onPress={() => void startKudi().catch((e: Error) => setError(e.message))} /><T soft size={13}>{t("Avec votre compte Kudi : vous choisissez la société, sans autre mot de passe.")}</T>
+        <View style={{ gap: 10, marginTop: 6 }}><T style={{ color: c.link }} onPress={() => void Linking.openURL(`${API_URL}/mot-de-passe-oublie`)}>{t("Mot de passe oublié ?")}</T></View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
